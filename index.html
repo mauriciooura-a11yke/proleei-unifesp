@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROLEEI 2027 - Sistema de Gestão</title>
+<style>
+  :root { --cor: #1f4e79; --fundo: #f4f6f8; --texto: #1b2733; --erro: #b3261e; --ok: #1e7b46; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+         background: var(--fundo); color: var(--texto);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(440px, 92vw); background: #fff; border-radius: 12px; padding: 32px 28px;
+         box-shadow: 0 2px 14px rgba(0,0,0,.08); text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 1.4rem; color: var(--cor); }
+  p.sub { margin: 0 0 24px; color: #5b6b7a; font-size: .95rem; }
+  #botao { display: flex; justify-content: center; min-height: 44px; }
+  #estado { margin-top: 20px; font-size: .95rem; line-height: 1.5; }
+  .erro { color: var(--erro); } .ok { color: var(--ok); }
+  .cartao { text-align: left; margin-top: 16px; padding: 14px 16px; background: var(--fundo); border-radius: 8px; }
+  .cartao b { display: inline-block; min-width: 70px; color: #5b6b7a; font-weight: 600; }
+  button.sair { margin-top: 16px; padding: 8px 16px; border: 1px solid #c4ccd4; background: #fff;
+                border-radius: 8px; cursor: pointer; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PROLEEI 2027</h1>
+  <p class="sub">Sistema de Gestão</p>
+  <div id="botao"></div>
+  <div id="estado" role="status" aria-live="polite"></div>
+</main>
+
+<script>
+  // ====== CONFIGURAÇÃO (preencha antes de publicar) ======
+  const CFG = {
+    CLIENT_ID: 'COLE_AQUI_O_CLIENT_ID.apps.googleusercontent.com',
+    GAS_URL:   'COLE_AQUI_A_URL_DO_WEB_APP/exec'
+  };
+  // =======================================================
+
+  let idToken = null;            // fica só na memória da página
+  const $estado = document.getElementById('estado');
+  const $botao  = document.getElementById('botao');
+
+  function mostrar(texto, classe) {
+    $estado.className = classe || '';
+    $estado.textContent = texto;
+  }
+
+  // Chamada pela biblioteca do Google assim que ela carrega.
+  window.onGoogleLibraryLoad = function () {
+    google.accounts.id.initialize({
+      client_id: CFG.CLIENT_ID,
+      callback: aoReceberCredencial,
+      auto_select: false
+    });
+    google.accounts.id.renderButton($botao, {
+      theme: 'outline', size: 'large', text: 'signin_with', locale: 'pt-BR'
+    });
+  };
+
+  async function aoReceberCredencial(resposta) {
+    idToken = resposta.credential;
+    mostrar('Verificando acesso…');
+    try {
+      const dados = await chamar('sessao');
+      if (!dados.ok) {
+        idToken = null;
+        mostrar(dados.erro || 'Acesso negado.', 'erro');
+        return;
+      }
+      telaLogado(dados.usuario);
+    } catch (e) {
+      idToken = null;
+      mostrar('Não foi possível falar com o servidor. Tente novamente.', 'erro');
+    }
+  }
+
+  // text/plain evita a requisição "preflight" do navegador, que o Apps Script não atende.
+  async function chamar(acao, extra) {
+    const r = await fetch(CFG.GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ acao: acao, token: idToken }, extra || {}))
+    });
+    return r.json();
+  }
+
+  function telaLogado(u) {
+    $botao.style.display = 'none';
+    $estado.className = 'ok';
+    $estado.textContent = 'Acesso autorizado.';
+    const c = document.createElement('div');
+    c.className = 'cartao';
+    [['Nome', u.nome], ['E-mail', u.email], ['Perfil', u.perfil]].forEach(function (par) {
+      const linha = document.createElement('div');
+      const rotulo = document.createElement('b');
+      rotulo.textContent = par[0];
+      linha.appendChild(rotulo);
+      linha.appendChild(document.createTextNode(par[1] || '-'));
+      c.appendChild(linha);
+    });
+    $estado.appendChild(c);
+
+    const sair = document.createElement('button');
+    sair.className = 'sair';
+    sair.textContent = 'Sair';
+    sair.onclick = function () {
+      idToken = null;
+      google.accounts.id.disableAutoSelect();
+      location.reload();
+    };
+    $estado.appendChild(sair);
+  }
+</script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</body>
+</html>
