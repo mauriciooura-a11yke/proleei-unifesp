@@ -228,11 +228,53 @@ var Validacao = (function () {
     return r;
   }
 
+
+  // ------------------------------------------------ NOME DE LUGAR (polo, município)
+
+  /**
+   * Valida nome de polo ou município. Aceita letras, números, espaço e - ' . ( ).
+   * Só re-capitaliza quando o texto veio TODO em maiúsculas ou TODO em minúsculas;
+   * se a pessoa digitou com capitalização própria (ex.: "Santa Bárbara d'Oeste"),
+   * preserva o que foi digitado.
+   */
+  function validarNomeLugar(entrada, rotulo) {
+    rotulo = rotulo || 'Nome';
+    var r = { ok: false, valor: null, erros: [], avisos: [] };
+
+    if (entrada === null || entrada === undefined || String(entrada).trim() === '') {
+      r.erros.push(rotulo + ' não informado.');
+      return r;
+    }
+    var t = String(entrada).replace(/\s+/g, ' ').trim();
+
+    if (t.length < 2) { r.erros.push(rotulo + ' muito curto.'); return r; }
+    if (t.length > 100) { r.erros.push(rotulo + ' muito longo (máximo de 100 caracteres).'); return r; }
+    if (!/^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ0-9 .'’\-()]+$/.test(t)) {
+      r.erros.push(rotulo + ' contém caracteres inválidos.');
+      return r;
+    }
+    if (!/[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]/.test(t)) {
+      r.erros.push(rotulo + ' deve conter letras.');
+      return r;
+    }
+
+    if (t === t.toLowerCase() || t === t.toUpperCase()) {
+      t = t.toLowerCase().split(' ').map(function (p, i) {
+        return i > 0 && PARTICULAS[p] === 1 ? p : capitalizarToken(p);
+      }).join(' ');
+    }
+
+    r.ok = true;
+    r.valor = t;
+    return r;
+  }
+
   return {
     validarCpf: validarCpf,
     formatarCpf: formatarCpf,
     cpfSomenteDigitos: cpfSomenteDigitos,
     validarNome: validarNome,
+    validarNomeLugar: validarNomeLugar,
     validarEmail: validarEmail
   };
 })();
