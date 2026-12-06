@@ -621,25 +621,88 @@
   // ------------------------------------------------- Polos e municípios
   const L = {
     aba: 'polos', todosPolos: [],
-    polos: { ativo: 'SIM', dados: null, carregando: false, erro: null, seq: 0 },
-    mun: { busca: '', polo_id: '', ativo: 'SIM', pagina: 1, porPagina: 25, sel: new Set(), selTodos: false, dados: null, carregando: false, erro: null, seq: 0 }
+    todosMacros: [],
+    macros: { ativo: 'SIM', dados: null, carregando: false, erro: null, seq: 0 },
+    polos: { ativo: 'SIM', macropolo_id: '', dados: null, carregando: false, erro: null, seq: 0 },
+    mun: { busca: '', polo_id: '', macropolo_id: '', ativo: 'SIM', pagina: 1, porPagina: 25, sel: new Set(), selTodos: false, dados: null, carregando: false, erro: null, seq: 0 }
   };
 
   function abrirLocais() {
     const abas = h('div', { class: 'abas', role: 'tablist' },
-      [['polos', 'Polos'], ['municipios', 'Municípios']].map(([id, rotulo]) =>
+      [['macropolos', 'Macro-polos'], ['polos', 'Polos'], ['municipios', 'Municípios']].map(([id, rotulo]) =>
         h('button', { type: 'button', role: 'tab', id: 'aba-' + id, class: 'aba', 'aria-selected': L.aba === id ? 'true' : 'false',
           onclick: () => { L.aba = id; abrirLocais(); } }, rotulo)));
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Polos e municípios', 'Cada município pode ter um único polo. Atribua em lote marcando vários municípios.'),
+      cabecalhoPagina('Polos e municípios', 'Macro-polo › polo › município. Cada município tem no máximo um polo; cada polo pertence a um macro-polo.'),
       abas, h('div', { id: 'painel-locais' }));
-    if (L.aba === 'polos') painelPolos(); else painelMunicipios();
+    if (L.aba === 'macropolos') painelMacropolos(); else if (L.aba === 'polos') painelPolos(); else painelMunicipios();
+  }
+
+  // ---- Macro-polos
+  function painelMacropolos() {
+    $('#painel-locais').replaceChildren(
+      h('div', { class: 'barra' }, filtroAtivo(L.macros.ativo, v => { L.macros.ativo = v; carregarMacropolos(); }),
+        h('span', { class: 'espaco' }),
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-novo-macro', onclick: () => formMacropolo(null) }, '+ Novo macro-polo')),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarMacropolos();
+  }
+
+  function carregarMacropolos() {
+    return carregarLista(L.macros,
+      () => api('macropolos.listar', { ativo: L.macros.ativo }),
+      () => desenharCaixa(L.macros, {
+        colunas: ['Macro-polo', 'Polos ativos', 'Situação', 'Última alteração', ''],
+        vazio: 'Nenhum macro-polo cadastrado ainda. Clique em "+ Novo macro-polo" (ex.: Capital, Bauru, Campinas).',
+        semResultado: 'Nenhum macro-polo encontrado com esse filtro.',
+        filtrando: () => L.macros.ativo !== 'SIM',
+        recarregar: carregarMacropolos, paginado: false,
+        linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
+          h('td', { class: 'nome' }, p.nome),
+          h('td', { 'data-rotulo': 'Polos ativos' }, String(p.qtd_polos)),
+          h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
+          celulaAlteracao(p),
+          h('td', { class: 'acoes' },
+            h('button', { class: 'btn mini', type: 'button', onclick: () => formMacropolo(p) }, 'Editar'),
+            botoesAtivo('macropolos.ativo', p, carregarMacropolos, 'Só é possível se o macro-polo não tiver polos ativos. Nada é apagado.')))
+      }));
+  }
+
+  function formMacropolo(m) {
+    const editando = !!m;
+    abrirFormulario({
+      titulo: editando ? 'Editar macro-polo' : 'Novo macro-polo',
+      campos: [{ id: 'nome', rotulo: 'Nome do macro-polo', valor: editando ? m.nome : '' }],
+      validar: v => { const r = Validacao.validarNomeLugar(v.nome, 'Nome do macro-polo'); return r.ok ? {} : { nome: r.erros[0] }; },
+      enviar: v => api(editando ? 'macropolos.editar' : 'macropolos.criar', editando ? { id: m.id, nome: v.nome } : { nome: v.nome }),
+      aoSalvar: r => {
+        aviso(editando ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Macro-polo atualizado.') : 'Macro-polo cadastrado: ' + r.macropolo.nome + '.');
+        carregarMacropolos();
+      },
+      meta: editando ? `Última alteração: ${fmtData(m.alterado_em)} por ${m.alterado_por || '—'}` : null,
+      foco: 'nome'
+    });
   }
 
   // ---- Polos
-  function painelPolos() {
-    $('#painel-locais').replaceChildren(
-      h('div', { class: 'barra' }, filtroAtivo(L.polos.ativo, v => { L.polos.ativo = v; carregarPolos(); }),
+  async function painelPolos() {
+    const painel = $('#painel-locais');
+    painel.replaceChildren(h('div', { class: 'estado' }, 'Carregando…'));
+    try {
+      L.todosMacros = (await api('macropolos.listar', { ativo: '' })).itens;
+    } catch (e) {
+      painel.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível carregar os macro-polos.', ' ',
+        h('button', { class: 'btn mini', type: 'button', onclick: painelPolos }, 'Tentar de novo')));
+      return;
+    }
+    if (L.aba !== 'polos') return;
+    const filtroMacro = h('select', { id: 'filtro-macro-polos', 'aria-label': 'Macro-polo',
+      onchange: ev => { L.polos.macropolo_id = ev.target.value; carregarPolos(); } },
+      h('option', { value: '' }, 'Todos os macro-polos'),
+      L.todosMacros.map(m => h('option', { value: m.id }, m.nome + (m.ativo === 'NAO' ? ' (inativo)' : ''))));
+    filtroMacro.value = L.polos.macropolo_id;
+    painel.replaceChildren(
+      h('div', { class: 'barra' }, filtroMacro, filtroAtivo(L.polos.ativo, v => { L.polos.ativo = v; carregarPolos(); }),
         h('span', { class: 'espaco' }),
         h('button', { class: 'btn primario', type: 'button', id: 'btn-novo-polo', onclick: () => formPolo(null) }, '+ Novo polo')),
       h('div', { class: 'cartao', id: 'lista' }));
@@ -648,15 +711,16 @@
 
   function carregarPolos() {
     return carregarLista(L.polos,
-      () => api('polos.listar', { ativo: L.polos.ativo }),
+      () => api('polos.listar', { ativo: L.polos.ativo, macropolo_id: L.polos.macropolo_id || undefined }),
       () => desenharCaixa(L.polos, {
-        colunas: ['Polo', 'Municípios ativos', 'Situação', 'Última alteração', ''],
+        colunas: ['Polo', 'Macro-polo', 'Municípios ativos', 'Situação', 'Última alteração', ''],
         vazio: 'Nenhum polo cadastrado ainda. Clique em "+ Novo polo" para começar.',
         semResultado: 'Nenhum polo encontrado com esse filtro.',
-        filtrando: () => L.polos.ativo !== 'SIM',
+        filtrando: () => L.polos.ativo !== 'SIM' || L.polos.macropolo_id !== '',
         recarregar: carregarPolos, paginado: false,
         linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
           h('td', { class: 'nome' }, p.nome),
+          h('td', { 'data-rotulo': 'Macro-polo' }, p.macropolo_nome),
           h('td', { 'data-rotulo': 'Municípios ativos' }, String(p.qtd_municipios)),
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
           celulaAlteracao(p),
@@ -667,17 +731,30 @@
   }
 
   const validarPoloLocal = v => {
+    const erros = {};
     const r = Validacao.validarNomeLugar(v.nome, 'Nome do polo');
-    return r.ok ? {} : { nome: r.erros[0] };
+    if (!r.ok) erros.nome = r.erros[0];
+    if (!v.macropolo_id) erros.macropolo_id = 'Escolha o macro-polo do polo.';
+    return erros;
   };
 
   function formPolo(polo) {
     const editando = !!polo;
+    const ativos = L.todosMacros.filter(m => m.ativo === 'SIM');
+    if (ativos.length === 0 && !editando) {
+      aviso('Cadastre ao menos um macro-polo ativo antes de cadastrar polos.', 'atencao', 8000);
+      return;
+    }
+    const opcoes = [{ valor: '', rotulo: 'Selecione o macro-polo…' }].concat(ativos.map(m => ({ valor: m.id, rotulo: m.nome })));
+    if (editando && !ativos.some(m => m.id === polo.macropolo_id)) opcoes.push({ valor: polo.macropolo_id, rotulo: polo.macropolo_nome + ' (inativo)' });
     abrirFormulario({
       titulo: editando ? 'Editar polo' : 'Novo polo',
-      campos: [{ id: 'nome', rotulo: 'Nome do polo', valor: editando ? polo.nome : '' }],
+      campos: [
+        { id: 'macropolo_id', rotulo: 'Macro-polo', valor: editando ? polo.macropolo_id : '', opcoes: opcoes },
+        { id: 'nome', rotulo: 'Nome do polo', valor: editando ? polo.nome : '' }
+      ],
       validar: validarPoloLocal,
-      enviar: v => api(editando ? 'polos.editar' : 'polos.criar', editando ? { id: polo.id, nome: v.nome } : { nome: v.nome }),
+      enviar: v => api(editando ? 'polos.editar' : 'polos.criar', editando ? Object.assign({ id: polo.id }, v) : v),
       aoSalvar: r => {
         aviso(editando ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Polo atualizado.') : 'Polo cadastrado: ' + r.polo.nome + '.');
         carregarPolos();
@@ -695,7 +772,8 @@
     const M = L.mun;
     return { busca: M.busca, ativo: M.ativo,
       sem_polo: M.polo_id === SEM_POLO ? true : undefined,
-      polo_id: M.polo_id && M.polo_id !== SEM_POLO ? M.polo_id : undefined };
+      polo_id: M.polo_id && M.polo_id !== SEM_POLO ? M.polo_id : undefined,
+      macropolo_id: M.macropolo_id && M.polo_id !== SEM_POLO ? M.macropolo_id : undefined };
   }
 
   function mudouFiltroMun() {
@@ -708,6 +786,7 @@
     painel.replaceChildren(h('div', { class: 'estado' }, 'Carregando…'));
     try {
       L.todosPolos = (await api('polos.listar', { ativo: '' })).itens;
+      L.todosMacros = (await api('macropolos.listar', { ativo: '' })).itens;
     } catch (e) {
       painel.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível carregar os polos.', ' ',
         h('button', { class: 'btn mini', type: 'button', onclick: painelMunicipios }, 'Tentar de novo')));
@@ -723,11 +802,16 @@
       onchange: ev => { L.mun.polo_id = ev.target.value; mudouFiltroMun(); } },
       h('option', { value: '' }, 'Todos os polos'),
       h('option', { value: SEM_POLO }, 'Sem polo'),
-      L.todosPolos.map(p => h('option', { value: p.id }, p.nome + (p.ativo === 'NAO' ? ' (inativo)' : ''))));
+      L.todosPolos.map(p => h('option', { value: p.id }, p.nome + ' (' + p.macropolo_nome + ')' + (p.ativo === 'NAO' ? ' (inativo)' : ''))));
     filtroPolo.value = L.mun.polo_id;
+    const filtroMacroMun = h('select', { id: 'filtro-macro', 'aria-label': 'Macro-polo',
+      onchange: ev => { L.mun.macropolo_id = ev.target.value; mudouFiltroMun(); } },
+      h('option', { value: '' }, 'Todos os macro-polos'),
+      L.todosMacros.map(m => h('option', { value: m.id }, m.nome + (m.ativo === 'NAO' ? ' (inativo)' : ''))));
+    filtroMacroMun.value = L.mun.macropolo_id;
 
     painel.replaceChildren(
-      h('div', { class: 'barra' }, busca, filtroPolo, filtroAtivo(L.mun.ativo, v => { L.mun.ativo = v; mudouFiltroMun(); }),
+      h('div', { class: 'barra' }, busca, filtroMacroMun, filtroPolo, filtroAtivo(L.mun.ativo, v => { L.mun.ativo = v; mudouFiltroMun(); }),
         h('button', { class: 'btn', type: 'button', id: 'btn-colar', onclick: () => dialogoLote({ origem: 'nomes' }) }, 'Colar lista de nomes'),
         h('button', { class: 'btn primario', type: 'button', id: 'btn-novo-mun', onclick: () => formMunicipio(null) }, '+ Novo município')),
       h('div', { id: 'faixa-sem-polo' }),
@@ -808,10 +892,10 @@
                 if (!ev.target.checked) M.selTodos = false;
                 atualizarSelecao();
               } }),
-            'Município', 'UF', 'Polo', 'Situação', 'Última alteração', ''],
+            'Município', 'UF', 'Polo', 'Macro-polo', 'Situação', 'Última alteração', ''],
           vazio: 'Nenhum município cadastrado ainda. Clique em "+ Novo município" ou carregue a lista do IBGE (veja o LEIA-ME).',
           semResultado: 'Nenhum município encontrado com esses filtros.',
-          filtrando: () => M.busca.trim() !== '' || M.polo_id !== '' || M.ativo !== 'SIM',
+          filtrando: () => M.busca.trim() !== '' || M.polo_id !== '' || M.macropolo_id !== '' || M.ativo !== 'SIM',
           recarregar: carregarMunicipios, paginado: true,
           irPara: n => { M.pagina = n; carregarMunicipios(); },
           linha: m => h('tr', { class: m.ativo === 'NAO' ? 'inativo' : '' },
@@ -821,6 +905,7 @@
             h('td', { class: 'nome' }, m.nome),
             h('td', { 'data-rotulo': 'UF' }, m.uf),
             h('td', { 'data-rotulo': 'Polo' }, m.polo_nome || h('span', { class: 'sem-polo' }, 'Sem polo')),
+            h('td', { 'data-rotulo': 'Macro-polo' }, m.macropolo_nome),
             h('td', { 'data-rotulo': 'Situação' }, selo(m.ativo)),
             celulaAlteracao(m),
             h('td', { class: 'acoes' },
@@ -840,7 +925,7 @@
     const ativos = L.todosPolos.filter(p => p.ativo === 'SIM');
     const selPolo = h('select', { id: 'lote-polo', 'aria-label': 'Polo' },
       h('option', { value: '' }, 'Escolha o polo…'),
-      ativos.map(p => h('option', { value: p.id }, p.nome)),
+      ativos.map(p => h('option', { value: p.id }, p.nome + ' (' + p.macropolo_nome + ')')),
       h('option', { value: SEM_POLO }, '(Remover o polo)'));
     const area = o.origem === 'nomes'
       ? h('div', { class: 'campo' }, h('label', { for: 'lote-nomes' }, 'Nomes dos municípios (um por linha)'),
@@ -934,7 +1019,7 @@
       if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível carregar os polos.', 'erro');
       return;
     }
-    const opcoes = [{ valor: '', rotulo: '(Sem polo)' }].concat(ativos.map(p => ({ valor: p.id, rotulo: p.nome })));
+    const opcoes = [{ valor: '', rotulo: '(Sem polo)' }].concat(ativos.map(p => ({ valor: p.id, rotulo: p.nome + ' (' + p.macropolo_nome + ')' })));
     if (editando && m.polo_id && !ativos.some(p => p.id === m.polo_id)) opcoes.push({ valor: m.polo_id, rotulo: m.polo_nome + ' (inativo)' });
 
     abrirFormulario({
