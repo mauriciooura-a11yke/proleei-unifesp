@@ -5,113 +5,546 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PROLEEI 2027 - Sistema de Gestão</title>
 <style>
-  :root { --cor: #1f4e79; --fundo: #f4f6f8; --texto: #1b2733; --erro: #b3261e; --ok: #1e7b46; }
+  :root {
+    --cor: #1f4e79; --cor-escura: #163a5c; --cor-clara: #e8f0f7;
+    --fundo: #f4f6f8; --cartao: #fff; --borda: #dde3e9;
+    --texto: #1b2733; --suave: #5b6b7a;
+    --erro: #b3261e; --erro-fundo: #fdecea;
+    --ok: #1e7b46; --ok-fundo: #e6f4ec;
+    --aviso: #8a5a00; --aviso-fundo: #fff4d6;
+    --raio: 10px;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-         background: var(--fundo); color: var(--texto);
-         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { width: min(440px, 92vw); background: #fff; border-radius: 12px; padding: 32px 28px;
-         box-shadow: 0 2px 14px rgba(0,0,0,.08); text-align: center; }
-  h1 { margin: 0 0 4px; font-size: 1.4rem; color: var(--cor); }
-  p.sub { margin: 0 0 24px; color: #5b6b7a; font-size: .95rem; }
-  #botao { display: flex; justify-content: center; min-height: 44px; }
-  #estado { margin-top: 20px; font-size: .95rem; line-height: 1.5; }
-  .erro { color: var(--erro); } .ok { color: var(--ok); }
-  .cartao { text-align: left; margin-top: 16px; padding: 14px 16px; background: var(--fundo); border-radius: 8px; }
-  .cartao b { display: inline-block; min-width: 70px; color: #5b6b7a; font-weight: 600; }
-  button.sair { margin-top: 16px; padding: 8px 16px; border: 1px solid #c4ccd4; background: #fff;
-                border-radius: 8px; cursor: pointer; font-size: .9rem; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--fundo); color: var(--texto);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid #7fb0e0; outline-offset: 1px; }
+
+  /* ---------- Login ---------- */
+  #tela-login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  #tela-login main { width: min(440px, 100%); background: var(--cartao); border-radius: 12px;
+                     padding: 32px 28px; box-shadow: 0 2px 14px rgba(0,0,0,.08); text-align: center; }
+  #tela-login h1 { margin: 0 0 4px; font-size: 1.4rem; color: var(--cor); }
+  #tela-login .sub { margin: 0 0 24px; color: var(--suave); }
+  #botao-google { display: flex; justify-content: center; min-height: 44px; }
+  #msg-login { margin-top: 18px; min-height: 1.4em; }
+  #msg-login.erro { color: var(--erro); }
+
+  /* ---------- Estrutura do app ---------- */
+  #app { min-height: 100vh; display: grid; grid-template-columns: 230px 1fr; grid-template-rows: auto 1fr; }
+  .topo { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 10px 20px;
+          background: var(--cor); color: #fff; }
+  .topo strong { font-size: 1.1rem; white-space: nowrap; }
+  .topo .sub { opacity: .8; font-size: .9rem; }
+  .topo .espaco { flex: 1; }
+  .topo .usuario { display: flex; align-items: center; gap: 10px; font-size: .9rem; }
+  .topo .nome-usuario { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .selo { background: rgba(255,255,255,.18); padding: 2px 10px; border-radius: 999px; font-size: .8rem; white-space: nowrap; }
+  .topo .btn-sair { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff;
+                    padding: 5px 12px; border-radius: 8px; cursor: pointer; }
+  .topo .btn-sair:hover { background: rgba(255,255,255,.12); }
+
+  nav.menu { background: var(--cartao); border-right: 1px solid var(--borda); padding: 14px 10px; }
+  nav.menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
+                    text-align: left; background: none; border: 0; padding: 9px 12px; margin-bottom: 2px;
+                    border-radius: 8px; cursor: pointer; color: var(--texto); }
+  nav.menu button:hover:not([aria-disabled="true"]) { background: var(--fundo); }
+  nav.menu button[aria-current="page"] { background: var(--cor-clara); color: var(--cor-escura); font-weight: 600; }
+  nav.menu button[aria-disabled="true"] { color: #9aa7b3; cursor: not-allowed; }
+  nav.menu .breve { white-space: nowrap; flex: 0 0 auto; font-size: .7rem; background: var(--fundo); color: var(--suave); padding: 1px 7px; border-radius: 999px; }
+
+  main#conteudo { padding: 24px; min-width: 0; }
+  .cab-pagina { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+  .cab-pagina h1 { margin: 0; font-size: 1.4rem; }
+  .cab-pagina p { margin: 2px 0 0; color: var(--suave); }
+
+  /* ---------- Botões ---------- */
+  .btn { border: 1px solid var(--borda); background: #fff; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+  .btn:hover:not(:disabled) { background: var(--fundo); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.primario { background: var(--cor); border-color: var(--cor); color: #fff; font-weight: 600; }
+  .btn.primario:hover:not(:disabled) { background: var(--cor-escura); }
+  .btn.perigo { background: var(--erro); border-color: var(--erro); color: #fff; font-weight: 600; }
+  .btn.perigo:hover:not(:disabled) { background: #8f1e18; }
+  .btn.mini { padding: 4px 10px; font-size: .85rem; }
+
+  /* ---------- Lista ---------- */
+  .barra { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .barra input[type="search"] { flex: 1 1 280px; padding: 9px 12px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
+  .barra select { padding: 9px 12px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
+  .rolagem { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 720px; }
+  th { text-align: left; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--suave);
+       background: #fafbfc; padding: 10px 14px; border-bottom: 1px solid var(--borda); white-space: nowrap; }
+  td { padding: 10px 14px; border-bottom: 1px solid #eef1f4; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #fafcfe; }
+  tr.inativo td:not(.acoes) { color: var(--suave); }
+  td.cpf { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.nome { font-weight: 600; }
+  td.alt { font-size: .85rem; color: var(--suave); }
+  td.acoes { white-space: nowrap; text-align: right; }
+  td.acoes .btn + .btn { margin-left: 6px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; }
+  .badge.ativo { background: var(--ok-fundo); color: var(--ok); }
+  .badge.inativo { background: #eceff2; color: var(--suave); }
+  .estado { padding: 36px 16px; text-align: center; color: var(--suave); }
+  .estado.erro { color: var(--erro); }
+  .rodape-lista { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+                  padding: 10px 14px; border-top: 1px solid var(--borda); background: #fafbfc; font-size: .9rem; color: var(--suave); }
+  .rodape-lista .pag { display: flex; align-items: center; gap: 8px; }
+  .carregando { opacity: .55; transition: opacity .15s; }
+
+  /* ---------- Janelas ---------- */
+  dialog { border: 0; border-radius: 12px; padding: 0; width: min(480px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); color: var(--texto); }
+  dialog::backdrop { background: rgba(20, 30, 40, .5); }
+  dialog form, dialog .conteudo { padding: 22px 24px; }
+  dialog h2 { margin: 0 0 14px; font-size: 1.2rem; }
+  dialog p { margin: 0 0 12px; }
+  .campo { margin-bottom: 14px; }
+  .campo label { display: block; font-weight: 600; margin-bottom: 4px; font-size: .9rem; }
+  .campo input { width: 100%; padding: 9px 12px; border: 1px solid #c4ccd4; border-radius: 8px; }
+  .campo input.invalido { border-color: var(--erro); background: var(--erro-fundo); }
+  .erro-campo { color: var(--erro); font-size: .85rem; min-height: 0; margin-top: 3px; }
+  .dica { color: var(--suave); font-size: .82rem; margin-top: 3px; }
+  .erro-geral { color: var(--erro); background: var(--erro-fundo); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+  .erro-geral:empty { display: none; }
+  .rodape-janela { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  .meta { color: var(--suave); font-size: .82rem; margin-top: 14px; }
+
+  /* ---------- Avisos ---------- */
+  #avisos { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; max-width: min(380px, 92vw); }
+  .aviso { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.18);
+           background: var(--ok-fundo); color: var(--ok); border: 1px solid #bfe2cd; }
+  .aviso.aviso-atencao { background: var(--aviso-fundo); color: var(--aviso); border-color: #f0dca0; }
+  .aviso.aviso-erro { background: var(--erro-fundo); color: var(--erro); border-color: #f1c0bc; }
+  .aviso button { margin-left: auto; background: none; border: 0; cursor: pointer; font-size: 1.1rem; line-height: 1; color: inherit; }
+
+  @media (max-width: 800px) {
+    #app { grid-template-columns: 1fr; }
+    nav.menu { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--borda); padding: 8px; }
+    nav.menu button { width: auto; white-space: nowrap; }
+    main#conteudo { padding: 16px; }
+    .topo { flex-wrap: wrap; row-gap: 6px; padding: 10px 14px; }
+    .topo .sub, .topo .nome-usuario { display: none; }
+    table { min-width: 0; }
+    thead { position: absolute; left: -9999px; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tr { padding: 10px 14px; border-bottom: 1px solid var(--borda); }
+    tbody tr:last-child { border-bottom: 0; }
+    td { border: 0; padding: 3px 0; display: flex; gap: 10px; justify-content: space-between; align-items: baseline; text-align: right; }
+    td::before { content: attr(data-rotulo); color: var(--suave); font-size: .75rem; text-transform: uppercase; flex: 0 0 auto; text-align: left; }
+    td.nome { font-size: 1.05rem; text-align: left; }
+    td.nome::before, td.acoes::before { display: none; }
+    td.acoes { justify-content: flex-start; padding-top: 8px; text-align: left; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>PROLEEI 2027</h1>
-  <p class="sub">Sistema de Gestão</p>
-  <div id="botao"></div>
-  <div id="estado" role="status" aria-live="polite"></div>
-</main>
 
+<noscript>Este sistema precisa de JavaScript para funcionar.</noscript>
+
+<section id="tela-login">
+  <main>
+    <h1>PROLEEI 2027</h1>
+    <p class="sub">Sistema de Gestão</p>
+    <div id="botao-google"></div>
+    <div id="msg-login" role="status" aria-live="polite"></div>
+  </main>
+</section>
+
+<div id="app" hidden>
+  <header class="topo">
+    <strong>PROLEEI 2027</strong><span class="sub">Sistema de Gestão</span>
+    <span class="espaco"></span>
+    <div class="usuario">
+      <span class="nome-usuario" id="u-nome"></span>
+      <span class="selo" id="u-perfil"></span>
+      <button class="btn-sair" id="btn-sair" type="button">Sair</button>
+    </div>
+  </header>
+  <nav class="menu" id="menu" aria-label="Menu principal"></nav>
+  <main id="conteudo"></main>
+</div>
+
+<div id="avisos" aria-live="polite"></div>
+<dialog id="dlg-pessoa" aria-labelledby="dlg-pessoa-titulo"></dialog>
+<dialog id="dlg-confirma" aria-labelledby="dlg-confirma-titulo"></dialog>
+
+<script src="validacao.js"></script>
 <script>
-  // ====== CONFIGURAÇÃO (preencha antes de publicar) ======
+  // ====== CONFIGURAÇÃO ======
   const CFG = {
     CLIENT_ID: '268774440468-l379upjemm6fhigu8ut2if8d6m5i6l5q.apps.googleusercontent.com',
     GAS_URL:   'https://script.google.com/macros/s/AKfycbxpC42M7Kw7BXYKYSRIHbTWAAS_1wZ4H1qYDg3yoHZlQ1ZX5esBJVObU9Inj25TYHxJ/exec'
   };
-  // =======================================================
+  // ==========================
 
-  let idToken = null;            // fica só na memória da página
-  const $estado = document.getElementById('estado');
-  const $botao  = document.getElementById('botao');
+  const ROTULO_PERFIL = { administrador: 'Administrador', coordenador: 'Coordenador', apoio: 'Apoio administrativo' };
+  const estado = { token: null, usuario: null };
 
-  function mostrar(texto, classe) {
-    $estado.className = classe || '';
-    $estado.textContent = texto;
+  // ---------------------------------------------------------- Utilitários
+  const $ = (seletor, raiz) => (raiz || document).querySelector(seletor);
+
+  /** Cria elementos sem innerHTML: todo texto entra como texto, nunca como HTML. */
+  function h(tag, props, ...filhos) {
+    const el = document.createElement(tag);
+    Object.entries(props || {}).forEach(([k, v]) => {
+      if (v === false || v === null || v === undefined) return;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    filhos.flat().forEach(f => { if (f !== null && f !== undefined && f !== false) el.append(f); });
+    return el;
   }
 
-  // Chamada pela biblioteca do Google assim que ela carrega.
+  function debounce(fn, ms) {
+    let t;
+    return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  }
+
+  function fmtData(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    return isNaN(d) ? '—' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function aviso(texto, tipo, ms) {
+    const classe = tipo === 'atencao' ? 'aviso-atencao' : tipo === 'erro' ? 'aviso-erro' : '';
+    const caixa = h('div', { class: 'aviso ' + classe, role: tipo === 'erro' ? 'alert' : 'status' },
+      h('span', {}, texto),
+      h('button', { type: 'button', 'aria-label': 'Fechar aviso', onclick: () => caixa.remove() }, '×'));
+    $('#avisos').append(caixa);
+    setTimeout(() => caixa.remove(), ms || (tipo === 'erro' ? 8000 : 5000));
+  }
+
+  // ------------------------------------------------------------ Servidor
+  async function api(acao, dados) {
+    let resp, j;
+    try {
+      // text/plain evita o "preflight" do navegador, que o Apps Script não atende.
+      resp = await fetch(CFG.GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ acao: acao, token: estado.token, dados: dados })
+      });
+      j = await resp.json();
+    } catch (e) {
+      throw { codigo: 'REDE', erro: 'Não foi possível falar com o servidor. Verifique a conexão e tente de novo.' };
+    }
+    if (!j.ok) {
+      if (j.codigo === 'TOKEN') sessaoEncerrada('Sua sessão expirou. Entre novamente.');
+      throw j;
+    }
+    return j.resultado || j;
+  }
+
+  // --------------------------------------------------------------- Login
   window.onGoogleLibraryLoad = function () {
-    google.accounts.id.initialize({
-      client_id: CFG.CLIENT_ID,
-      callback: aoReceberCredencial,
-      auto_select: false
-    });
-    google.accounts.id.renderButton($botao, {
-      theme: 'outline', size: 'large', text: 'signin_with', locale: 'pt-BR'
-    });
+    google.accounts.id.initialize({ client_id: CFG.CLIENT_ID, callback: aoReceberCredencial, auto_select: false });
+    google.accounts.id.renderButton($('#botao-google'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pt-BR' });
   };
 
+  function msgLogin(texto, erro) {
+    const el = $('#msg-login');
+    el.textContent = texto || '';
+    el.className = erro ? 'erro' : '';
+  }
+
   async function aoReceberCredencial(resposta) {
-    idToken = resposta.credential;
-    mostrar('Verificando acesso…');
+    estado.token = resposta.credential;
+    msgLogin('Verificando acesso…');
     try {
-      const dados = await chamar('sessao');
-      if (!dados.ok) {
-        idToken = null;
-        mostrar(dados.erro || 'Acesso negado.', 'erro');
-        return;
-      }
-      telaLogado(dados.usuario);
+      const r = await api('sessao');
+      estado.usuario = r.usuario;
+      msgLogin('');
+      mostrarApp();
     } catch (e) {
-      idToken = null;
-      mostrar('Não foi possível falar com o servidor. Tente novamente.', 'erro');
+      if (e.codigo !== 'TOKEN') { estado.token = null; msgLogin(e.erro || 'Acesso negado.', true); }
     }
   }
 
-  // text/plain evita a requisição "preflight" do navegador, que o Apps Script não atende.
-  async function chamar(acao, extra) {
-    const r = await fetch(CFG.GAS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({ acao: acao, token: idToken }, extra || {}))
-    });
-    return r.json();
+  function mostrarApp() {
+    $('#tela-login').hidden = true;
+    $('#app').hidden = false;
+    $('#u-nome').textContent = estado.usuario.nome || estado.usuario.email;
+    $('#u-nome').title = estado.usuario.email;
+    $('#u-perfil').textContent = ROTULO_PERFIL[estado.usuario.perfil] || estado.usuario.perfil;
+    desenharMenu();
+    abrirPessoas();
   }
 
-  function telaLogado(u) {
-    $botao.style.display = 'none';
-    $estado.className = 'ok';
-    $estado.textContent = 'Acesso autorizado.';
-    const c = document.createElement('div');
-    c.className = 'cartao';
-    [['Nome', u.nome], ['E-mail', u.email], ['Perfil', u.perfil]].forEach(function (par) {
-      const linha = document.createElement('div');
-      const rotulo = document.createElement('b');
-      rotulo.textContent = par[0];
-      linha.appendChild(rotulo);
-      linha.appendChild(document.createTextNode(par[1] || '-'));
-      c.appendChild(linha);
-    });
-    $estado.appendChild(c);
+  function sessaoEncerrada(mensagem) {
+    estado.token = null;
+    estado.usuario = null;
+    document.querySelectorAll('dialog[open]').forEach(d => d.close());
+    $('#app').hidden = true;
+    $('#tela-login').hidden = false;
+    msgLogin(mensagem, true);
+  }
 
-    const sair = document.createElement('button');
-    sair.className = 'sair';
-    sair.textContent = 'Sair';
-    sair.onclick = function () {
-      idToken = null;
-      google.accounts.id.disableAutoSelect();
-      location.reload();
+  $('#btn-sair').addEventListener('click', () => {
+    if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
+    location.reload();
+  });
+
+  // ---------------------------------------------------------------- Menu
+  const ITENS_MENU = [
+    { id: 'pessoas', rotulo: 'Pessoas' },
+    { rotulo: 'Polos e municípios', breve: true },
+    { rotulo: 'Vínculos', breve: true },
+    { rotulo: 'Turmas', breve: true },
+    { rotulo: 'Importação em lote', breve: true },
+    { rotulo: 'Acessos', breve: true }
+  ];
+
+  function desenharMenu() {
+    const menu = $('#menu');
+    menu.replaceChildren(...ITENS_MENU.map(it => it.breve
+      ? h('button', { type: 'button', 'aria-disabled': 'true', title: 'Em breve' }, it.rotulo, h('span', { class: 'breve' }, 'em breve'))
+      : h('button', { type: 'button', 'aria-current': 'page' }, it.rotulo)));
+  }
+
+  // -------------------------------------------------------------- Pessoas
+  const P = { busca: '', ativo: 'SIM', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+
+  function abrirPessoas() {
+    const busca = h('input', {
+      type: 'search', id: 'busca', value: P.busca, placeholder: 'Buscar por nome, e-mail ou CPF',
+      'aria-label': 'Buscar pessoas', autocomplete: 'off',
+      oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
+    });
+    const filtro = h('select', {
+      id: 'filtro-ativo', 'aria-label': 'Situação',
+      onchange: ev => { P.ativo = ev.target.value; P.pagina = 1; carregarPessoas(); }
+    },
+      h('option', { value: 'SIM' }, 'Somente ativos'),
+      h('option', { value: 'NAO' }, 'Somente inativos'),
+      h('option', { value: '' }, 'Todos'));
+    filtro.value = P.ativo;
+
+    $('#conteudo').replaceChildren(
+      h('div', { class: 'cab-pagina' },
+        h('div', {}, h('h1', {}, 'Pessoas'),
+          h('p', {}, 'Cadastro único de pessoas. Os papéis (articulador, FE, FM, cursista) são definidos nos vínculos.')),
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => abrirFormulario(null) }, '+ Nova pessoa')),
+      h('div', { class: 'barra' }, busca, filtro),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarPessoas();
+  }
+
+  async function carregarPessoas() {
+    const minha = ++P.seq;               // descarta respostas antigas
+    P.carregando = true; P.erro = null;
+    desenharLista();
+    try {
+      const r = await api('pessoas.listar', { busca: P.busca, ativo: P.ativo, pagina: P.pagina, porPagina: P.porPagina });
+      if (minha !== P.seq) return;
+      const totalPaginas = Math.max(1, Math.ceil(r.total / r.porPagina));
+      if (r.pagina > totalPaginas) { P.pagina = totalPaginas; return carregarPessoas(); }
+      P.dados = r;
+    } catch (e) {
+      if (minha !== P.seq) return;
+      P.erro = e.erro || 'Não foi possível carregar a lista.';
+    }
+    P.carregando = false;
+    desenharLista();
+  }
+
+  function desenharLista() {
+    const caixa = $('#lista');
+    if (!caixa) return;
+    caixa.setAttribute('aria-busy', P.carregando ? 'true' : 'false');
+
+    if (P.erro) {
+      caixa.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, P.erro, ' ',
+        h('button', { class: 'btn mini', type: 'button', onclick: carregarPessoas }, 'Tentar de novo')));
+      return;
+    }
+    if (!P.dados) { caixa.replaceChildren(h('div', { class: 'estado' }, 'Carregando…')); return; }
+
+    const d = P.dados;
+    if (d.total === 0) {
+      const filtrando = P.busca.trim() !== '' || P.ativo !== 'SIM';
+      caixa.replaceChildren(h('div', { class: 'estado' },
+        filtrando ? 'Nenhuma pessoa encontrada com esses filtros.' : 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.'));
+      return;
+    }
+
+    const linhas = d.itens.map(p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
+      h('td', { class: 'nome' }, p.nome),
+      h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
+      h('td', { 'data-rotulo': 'E-mail' }, p.email),
+      h('td', { 'data-rotulo': 'Situação' }, h('span', { class: 'badge ' + (p.ativo === 'NAO' ? 'inativo' : 'ativo') }, p.ativo === 'NAO' ? 'Inativo' : 'Ativo')),
+      h('td', { class: 'alt', 'data-rotulo': 'Alterado' }, h('span', {}, fmtData(p.alterado_em), h('br'), p.alterado_por || '')),
+      h('td', { class: 'acoes' },
+        h('button', { class: 'btn mini', type: 'button', onclick: () => abrirFormulario(p) }, 'Editar'),
+        p.ativo === 'NAO'
+          ? h('button', { class: 'btn mini', type: 'button', onclick: () => alterarAtivo(p, 'SIM') }, 'Reativar')
+          : h('button', { class: 'btn mini', type: 'button', onclick: () => confirmarInativar(p) }, 'Inativar'))));
+
+    const totalPaginas = Math.max(1, Math.ceil(d.total / d.porPagina));
+    const de = (d.pagina - 1) * d.porPagina + 1;
+    const ate = Math.min(d.total, de + d.itens.length - 1);
+
+    caixa.replaceChildren(
+      h('div', { class: 'rolagem' + (P.carregando ? ' carregando' : '') },
+        h('table', {},
+          h('thead', {}, h('tr', {},
+            ['Nome', 'CPF', 'E-mail', 'Situação', 'Última alteração', ''].map(t => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, linhas))),
+      h('div', { class: 'rodape-lista' },
+        h('span', {}, `Mostrando ${de.toLocaleString('pt-BR')}–${ate.toLocaleString('pt-BR')} de ${d.total.toLocaleString('pt-BR')}`),
+        h('div', { class: 'pag' },
+          h('button', { class: 'btn mini', type: 'button', disabled: d.pagina <= 1 || P.carregando,
+            onclick: () => { P.pagina = d.pagina - 1; carregarPessoas(); } }, '← Anterior'),
+          h('span', {}, `Página ${d.pagina} de ${totalPaginas}`),
+          h('button', { class: 'btn mini', type: 'button', disabled: d.pagina >= totalPaginas || P.carregando,
+            onclick: () => { P.pagina = d.pagina + 1; carregarPessoas(); } }, 'Próxima →'))));
+  }
+
+  // ------------------------------------------------- Janela de cadastro
+  function mascaraCpf(valor) {
+    const d = valor.replace(/\D/g, '').slice(0, 11);
+    let o = d.slice(0, 3);
+    if (d.length > 3) o += '.' + d.slice(3, 6);
+    if (d.length > 6) o += '.' + d.slice(6, 9);
+    if (d.length > 9) o += '-' + d.slice(9, 11);
+    return o;
+  }
+
+  function criarCampo(id, rotulo, props, dica) {
+    const inp = h('input', Object.assign({ id: 'f-' + id, name: id, type: 'text', autocomplete: 'off', 'aria-describedby': 'e-' + id }, props));
+    const err = h('div', { id: 'e-' + id, class: 'erro-campo', role: 'alert' });
+    return { id, inp, err,
+      el: h('div', { class: 'campo' }, h('label', { for: 'f-' + id }, rotulo), inp, dica ? h('div', { class: 'dica' }, dica) : null, err) };
+  }
+
+  function marcarErro(campo, msg) {
+    campo.err.textContent = msg || '';
+    campo.inp.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    campo.inp.classList.toggle('invalido', !!msg);
+  }
+
+  /** Mesma biblioteca do servidor (validacao.js), para dar resposta imediata. O servidor continua sendo quem decide. */
+  function validarLocal(v) {
+    const erros = {};
+    const rc = Validacao.validarCpf(v.cpf);
+    const rn = Validacao.validarNome(v.nome);
+    const re = Validacao.validarEmail(v.email);
+    if (!rc.ok) erros.cpf = rc.erros[0];
+    if (!rn.ok) erros.nome = rn.erros[0];
+    if (!re.ok) erros.email = re.erros[0];
+    return erros;
+  }
+
+  function abrirFormulario(pessoa) {
+    const editando = !!pessoa;
+    const dlg = $('#dlg-pessoa');
+    const campos = {
+      cpf: criarCampo('cpf', 'CPF', { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14',
+        value: editando ? pessoa.cpf : '' }),
+      nome: criarCampo('nome', 'Nome completo', { value: editando ? pessoa.nome : '' },
+        'Sem abreviações: use o nome por extenso.'),
+      email: criarCampo('email', 'E-mail', { inputmode: 'email', value: editando ? pessoa.email : '' })
     };
-    $estado.appendChild(sair);
+    const ordem = ['cpf', 'nome', 'email'];
+
+    campos.cpf.inp.addEventListener('input', () => { campos.cpf.inp.value = mascaraCpf(campos.cpf.inp.value); });
+    ordem.forEach(k => {
+      campos[k].inp.addEventListener('input', () => marcarErro(campos[k], ''));
+      campos[k].inp.addEventListener('blur', () => {
+        const v = campos[k].inp.value;
+        if (v.trim() === '') return;           // vazio só é cobrado ao salvar
+        marcarErro(campos[k], validarLocal(valores())[k]);
+      });
+    });
+
+    const valores = () => ({ cpf: campos.cpf.inp.value, nome: campos.nome.inp.value, email: campos.email.inp.value });
+    const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
+    const salvar = h('button', { class: 'btn primario', type: 'submit', id: 'btn-salvar' }, 'Salvar');
+    let enviando = false;
+
+    function mostrarErros(erros) {
+      ordem.forEach(k => marcarErro(campos[k], erros[k] || ''));
+      const primeiro = ordem.find(k => erros[k]);
+      if (primeiro) campos[primeiro].inp.focus();
+    }
+
+    const form = h('form', { novalidate: true },
+      h('h2', { id: 'dlg-pessoa-titulo' }, editando ? 'Editar pessoa' : 'Nova pessoa'),
+      erroGeral,
+      ordem.map(k => campos[k].el),
+      editando ? h('div', { class: 'meta' }, `Última alteração: ${fmtData(pessoa.alterado_em)} por ${pessoa.alterado_por || '—'}`) : null,
+      h('div', { class: 'rodape-janela' },
+        h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), salvar));
+
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      if (enviando) return;
+      erroGeral.textContent = '';
+      const v = valores();
+      const locais = validarLocal(v);
+      mostrarErros(locais);
+      if (Object.keys(locais).length) return;
+
+      enviando = true; salvar.disabled = true; salvar.textContent = 'Salvando…';
+      try {
+        const dados = editando ? Object.assign({ id: pessoa.id }, v) : v;
+        const r = await api(editando ? 'pessoas.editar' : 'pessoas.criar', dados);
+        dlg.close();
+        aviso(editando
+          ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Cadastro atualizado.')
+          : 'Pessoa cadastrada: ' + r.pessoa.nome + '.');
+        (r.avisos || []).forEach(a => aviso(a, 'atencao', 9000));
+        carregarPessoas();
+      } catch (e) {
+        if (e.codigo === 'VALIDACAO' && e.detalhes) {
+          const erros = {};
+          Object.keys(e.detalhes).forEach(k => { erros[k] = [].concat(e.detalhes[k])[0]; });
+          mostrarErros(erros);
+        } else if (e.codigo !== 'TOKEN') {
+          erroGeral.textContent = e.erro || 'Não foi possível salvar.';
+        }
+      } finally {
+        enviando = false; salvar.disabled = false; salvar.textContent = 'Salvar';
+      }
+    });
+
+    dlg.replaceChildren(form);
+    dlg.showModal();
+    campos[editando ? 'nome' : 'cpf'].inp.focus();
+  }
+
+  // ---------------------------------------------- Inativar / reativar
+  function confirmarInativar(p) {
+    const dlg = $('#dlg-confirma');
+    const confirmar = h('button', { class: 'btn perigo', type: 'button', id: 'btn-confirmar' }, 'Inativar');
+    confirmar.addEventListener('click', async () => {
+      confirmar.disabled = true;
+      await alterarAtivo(p, 'NAO');
+      dlg.close();
+    });
+    dlg.replaceChildren(h('div', { class: 'conteudo' },
+      h('h2', { id: 'dlg-confirma-titulo' }, 'Inativar cadastro?'),
+      h('p', {}, h('strong', {}, p.nome), ' deixa de aparecer na lista de ativos.'),
+      h('p', { class: 'dica' }, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.'),
+      h('div', { class: 'rodape-janela' },
+        h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), confirmar)));
+    dlg.showModal();
+  }
+
+  async function alterarAtivo(p, ativo) {
+    try {
+      await api('pessoas.ativo', { id: p.id, ativo: ativo });
+      aviso(ativo === 'NAO' ? p.nome + ' foi inativado(a).' : p.nome + ' foi reativado(a).');
+      carregarPessoas();
+    } catch (e) {
+      if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível concluir a ação.', 'erro');
+    }
   }
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
