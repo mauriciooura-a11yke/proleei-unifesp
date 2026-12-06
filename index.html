@@ -97,6 +97,18 @@
   .rodape-lista .pag { display: flex; align-items: center; gap: 8px; }
   .carregando { opacity: .55; transition: opacity .15s; }
 
+  .abas { display: flex; gap: 4px; border-bottom: 1px solid var(--borda); margin-bottom: 16px; }
+  .aba { background: none; border: 0; border-bottom: 3px solid transparent; padding: 9px 16px; cursor: pointer; color: var(--suave); font-weight: 600; margin-bottom: -1px; }
+  .aba:hover { color: var(--texto); }
+  .aba[aria-selected="true"] { color: var(--cor); border-bottom-color: var(--cor); }
+  .barra .espaco { flex: 1; }
+  .faixa-info { background: var(--aviso-fundo); color: var(--aviso); border: 1px solid #f0dca0; border-radius: 8px; padding: 8px 14px; margin-bottom: 12px; }
+  .faixa-sel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #eef5ff; border: 1px solid #c7dcf7; border-radius: 8px; padding: 8px 14px; margin-bottom: 12px; }
+  .faixa-sel .espaco { flex: 1; }
+  td.sel, th:first-child:has(input) { width: 1%; padding-right: 0; }
+  .sem-polo { color: var(--aviso); font-weight: 600; }
+  textarea:focus-visible { outline: 2px solid var(--cor); }
+
   /* ---------- Janelas ---------- */
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(480px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); color: var(--texto); }
   dialog::backdrop { background: rgba(20, 30, 40, .5); }
@@ -105,8 +117,8 @@
   dialog p { margin: 0 0 12px; }
   .campo { margin-bottom: 14px; }
   .campo label { display: block; font-weight: 600; margin-bottom: 4px; font-size: .9rem; }
-  .campo input { width: 100%; padding: 9px 12px; border: 1px solid #c4ccd4; border-radius: 8px; }
-  .campo input.invalido { border-color: var(--erro); background: var(--erro-fundo); }
+  .campo input, .campo select { width: 100%; padding: 9px 12px; border: 1px solid #c4ccd4; border-radius: 8px; background: #fff; }
+  .campo input.invalido, .campo select.invalido { border-color: var(--erro); background: var(--erro-fundo); }
   .erro-campo { color: var(--erro); font-size: .85rem; min-height: 0; margin-top: 3px; }
   .dica { color: var(--suave); font-size: .82rem; margin-top: 3px; }
   .erro-geral { color: var(--erro); background: var(--erro-fundo); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
@@ -170,7 +182,7 @@
 </div>
 
 <div id="avisos" aria-live="polite"></div>
-<dialog id="dlg-pessoa" aria-labelledby="dlg-pessoa-titulo"></dialog>
+<dialog id="dlg-form" aria-labelledby="dlg-form-titulo"></dialog>
 <dialog id="dlg-confirma" aria-labelledby="dlg-confirma-titulo"></dialog>
 
 <script src="validacao.js"></script>
@@ -273,8 +285,7 @@
     $('#u-nome').textContent = estado.usuario.nome || estado.usuario.email;
     $('#u-nome').title = estado.usuario.email;
     $('#u-perfil').textContent = ROTULO_PERFIL[estado.usuario.perfil] || estado.usuario.perfil;
-    desenharMenu();
-    abrirPessoas();
+    abrirTela('pessoas');
   }
 
   function sessaoEncerrada(mensagem) {
@@ -294,119 +305,107 @@
   // ---------------------------------------------------------------- Menu
   const ITENS_MENU = [
     { id: 'pessoas', rotulo: 'Pessoas' },
-    { rotulo: 'Polos e municípios', breve: true },
+    { id: 'locais', rotulo: 'Polos e municípios' },
     { rotulo: 'Vínculos', breve: true },
     { rotulo: 'Turmas', breve: true },
     { rotulo: 'Importação em lote', breve: true },
     { rotulo: 'Acessos', breve: true }
   ];
+  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais() };
 
-  function desenharMenu() {
-    const menu = $('#menu');
-    menu.replaceChildren(...ITENS_MENU.map(it => it.breve
+  function desenharMenu(atual) {
+    $('#menu').replaceChildren(...ITENS_MENU.map(it => it.breve
       ? h('button', { type: 'button', 'aria-disabled': 'true', title: 'Em breve' }, it.rotulo, h('span', { class: 'breve' }, 'em breve'))
-      : h('button', { type: 'button', 'aria-current': 'page' }, it.rotulo)));
+      : h('button', { type: 'button', 'aria-current': atual === it.id ? 'page' : null, onclick: () => abrirTela(it.id) }, it.rotulo)));
   }
 
-  // -------------------------------------------------------------- Pessoas
-  const P = { busca: '', ativo: 'SIM', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+  function abrirTela(id) { desenharMenu(id); TELAS[id](); }
 
-  function abrirPessoas() {
-    const busca = h('input', {
-      type: 'search', id: 'busca', value: P.busca, placeholder: 'Buscar por nome, e-mail ou CPF',
-      'aria-label': 'Buscar pessoas', autocomplete: 'off',
-      oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
-    });
-    const filtro = h('select', {
-      id: 'filtro-ativo', 'aria-label': 'Situação',
-      onchange: ev => { P.ativo = ev.target.value; P.pagina = 1; carregarPessoas(); }
-    },
-      h('option', { value: 'SIM' }, 'Somente ativos'),
-      h('option', { value: 'NAO' }, 'Somente inativos'),
-      h('option', { value: '' }, 'Todos'));
-    filtro.value = P.ativo;
+  // Só administrador e coordenador inativam/reativam polos e municípios (o servidor também confere).
+  const podeInativar = () => ['administrador', 'coordenador'].indexOf(estado.usuario.perfil) >= 0;
 
-    $('#conteudo').replaceChildren(
-      h('div', { class: 'cab-pagina' },
-        h('div', {}, h('h1', {}, 'Pessoas'),
-          h('p', {}, 'Cadastro único de pessoas. Os papéis (articulador, FE, FM, cursista) são definidos nos vínculos.')),
-        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => abrirFormulario(null) }, '+ Nova pessoa')),
-      h('div', { class: 'barra' }, busca, filtro),
-      h('div', { class: 'cartao', id: 'lista' }));
-    carregarPessoas();
-  }
+  // ------------------------------------------- Componentes de lista (reuso)
+  const selo = ativo => h('span', { class: 'badge ' + (ativo === 'NAO' ? 'inativo' : 'ativo') }, ativo === 'NAO' ? 'Inativo' : 'Ativo');
+  const celulaAlteracao = x => h('td', { class: 'alt', 'data-rotulo': 'Alterado' }, h('span', {}, fmtData(x.alterado_em), h('br'), x.alterado_por || ''));
 
-  async function carregarPessoas() {
-    const minha = ++P.seq;               // descarta respostas antigas
-    P.carregando = true; P.erro = null;
-    desenharLista();
+  /** Carrega uma lista com proteção contra respostas fora de ordem e ajuste de página. */
+  async function carregarLista(S, chamar, redesenhar) {
+    const minha = ++S.seq;
+    S.carregando = true; S.erro = null;
+    redesenhar();
     try {
-      const r = await api('pessoas.listar', { busca: P.busca, ativo: P.ativo, pagina: P.pagina, porPagina: P.porPagina });
-      if (minha !== P.seq) return;
-      const totalPaginas = Math.max(1, Math.ceil(r.total / r.porPagina));
-      if (r.pagina > totalPaginas) { P.pagina = totalPaginas; return carregarPessoas(); }
-      P.dados = r;
+      const r = await chamar();
+      if (minha !== S.seq) return;
+      if (r.pagina) {
+        const totalPaginas = Math.max(1, Math.ceil(r.total / r.porPagina));
+        if (r.pagina > totalPaginas) { S.pagina = totalPaginas; return carregarLista(S, chamar, redesenhar); }
+      }
+      S.dados = r;
     } catch (e) {
-      if (minha !== P.seq) return;
-      P.erro = e.erro || 'Não foi possível carregar a lista.';
+      if (minha !== S.seq) return;
+      S.erro = e.erro || 'Não foi possível carregar a lista.';
     }
-    P.carregando = false;
-    desenharLista();
+    S.carregando = false;
+    redesenhar();
   }
 
-  function desenharLista() {
-    const caixa = $('#lista');
-    if (!caixa) return;
-    caixa.setAttribute('aria-busy', P.carregando ? 'true' : 'false');
-
-    if (P.erro) {
-      caixa.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, P.erro, ' ',
-        h('button', { class: 'btn mini', type: 'button', onclick: carregarPessoas }, 'Tentar de novo')));
-      return;
-    }
-    if (!P.dados) { caixa.replaceChildren(h('div', { class: 'estado' }, 'Carregando…')); return; }
-
-    const d = P.dados;
-    if (d.total === 0) {
-      const filtrando = P.busca.trim() !== '' || P.ativo !== 'SIM';
-      caixa.replaceChildren(h('div', { class: 'estado' },
-        filtrando ? 'Nenhuma pessoa encontrada com esses filtros.' : 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.'));
-      return;
-    }
-
-    const linhas = d.itens.map(p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
-      h('td', { class: 'nome' }, p.nome),
-      h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
-      h('td', { 'data-rotulo': 'E-mail' }, p.email),
-      h('td', { 'data-rotulo': 'Situação' }, h('span', { class: 'badge ' + (p.ativo === 'NAO' ? 'inativo' : 'ativo') }, p.ativo === 'NAO' ? 'Inativo' : 'Ativo')),
-      h('td', { class: 'alt', 'data-rotulo': 'Alterado' }, h('span', {}, fmtData(p.alterado_em), h('br'), p.alterado_por || '')),
-      h('td', { class: 'acoes' },
-        h('button', { class: 'btn mini', type: 'button', onclick: () => abrirFormulario(p) }, 'Editar'),
-        p.ativo === 'NAO'
-          ? h('button', { class: 'btn mini', type: 'button', onclick: () => alterarAtivo(p, 'SIM') }, 'Reativar')
-          : h('button', { class: 'btn mini', type: 'button', onclick: () => confirmarInativar(p) }, 'Inativar'))));
-
+  function rodapePaginacao(d, carregando, irPara) {
     const totalPaginas = Math.max(1, Math.ceil(d.total / d.porPagina));
     const de = (d.pagina - 1) * d.porPagina + 1;
     const ate = Math.min(d.total, de + d.itens.length - 1);
-
-    caixa.replaceChildren(
-      h('div', { class: 'rolagem' + (P.carregando ? ' carregando' : '') },
-        h('table', {},
-          h('thead', {}, h('tr', {},
-            ['Nome', 'CPF', 'E-mail', 'Situação', 'Última alteração', ''].map(t => h('th', { scope: 'col' }, t)))),
-          h('tbody', {}, linhas))),
-      h('div', { class: 'rodape-lista' },
-        h('span', {}, `Mostrando ${de.toLocaleString('pt-BR')}–${ate.toLocaleString('pt-BR')} de ${d.total.toLocaleString('pt-BR')}`),
-        h('div', { class: 'pag' },
-          h('button', { class: 'btn mini', type: 'button', disabled: d.pagina <= 1 || P.carregando,
-            onclick: () => { P.pagina = d.pagina - 1; carregarPessoas(); } }, '← Anterior'),
-          h('span', {}, `Página ${d.pagina} de ${totalPaginas}`),
-          h('button', { class: 'btn mini', type: 'button', disabled: d.pagina >= totalPaginas || P.carregando,
-            onclick: () => { P.pagina = d.pagina + 1; carregarPessoas(); } }, 'Próxima →'))));
+    return h('div', { class: 'rodape-lista' },
+      h('span', {}, `Mostrando ${de.toLocaleString('pt-BR')}–${ate.toLocaleString('pt-BR')} de ${d.total.toLocaleString('pt-BR')}`),
+      h('div', { class: 'pag' },
+        h('button', { class: 'btn mini', type: 'button', disabled: d.pagina <= 1 || carregando, onclick: () => irPara(d.pagina - 1) }, '← Anterior'),
+        h('span', {}, `Página ${d.pagina} de ${totalPaginas}`),
+        h('button', { class: 'btn mini', type: 'button', disabled: d.pagina >= totalPaginas || carregando, onclick: () => irPara(d.pagina + 1) }, 'Próxima →')));
   }
 
-  // ------------------------------------------------- Janela de cadastro
+  /**
+   * Desenha a caixa #lista a partir do estado S.
+   * o: { colunas, linha(item), vazio, semResultado?, filtrando, recarregar, paginado?, irPara? }
+   */
+  function desenharCaixa(S, o) {
+    const caixa = $('#lista');
+    if (!caixa) return;
+    caixa.setAttribute('aria-busy', S.carregando ? 'true' : 'false');
+
+    if (S.erro) {
+      caixa.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, S.erro, ' ',
+        h('button', { class: 'btn mini', type: 'button', onclick: o.recarregar }, 'Tentar de novo')));
+      return;
+    }
+    if (!S.dados) { caixa.replaceChildren(h('div', { class: 'estado' }, 'Carregando…')); return; }
+
+    const d = S.dados;
+    if (d.total === 0) {
+      caixa.replaceChildren(h('div', { class: 'estado' }, o.filtrando() ? (o.semResultado || 'Nada encontrado com esses filtros.') : o.vazio));
+      return;
+    }
+    caixa.replaceChildren(
+      h('div', { class: 'rolagem' + (S.carregando ? ' carregando' : '') },
+        h('table', {},
+          h('thead', {}, h('tr', {}, o.colunas.map(t => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, d.itens.map(o.linha)))),
+      o.paginado
+        ? rodapePaginacao(d, S.carregando, o.irPara)
+        : h('div', { class: 'rodape-lista' }, h('span', {}, `${d.total} ${d.total === 1 ? 'registro' : 'registros'}`)));
+  }
+
+  function cabecalhoPagina(titulo, subtitulo, ...extras) {
+    return h('div', { class: 'cab-pagina' }, h('div', {}, h('h1', {}, titulo), h('p', {}, subtitulo)), extras);
+  }
+
+  function filtroAtivo(valorAtual, aoMudar) {
+    const sel = h('select', { id: 'filtro-ativo', 'aria-label': 'Situação', onchange: ev => aoMudar(ev.target.value) },
+      h('option', { value: 'SIM' }, 'Somente ativos'),
+      h('option', { value: 'NAO' }, 'Somente inativos'),
+      h('option', { value: '' }, 'Todos'));
+    sel.value = valorAtual;
+    return sel;
+  }
+
+  // ------------------------------------------------- Formulário genérico
   function mascaraCpf(valor) {
     const d = valor.replace(/\D/g, '').slice(0, 11);
     let o = d.slice(0, 3);
@@ -416,11 +415,19 @@
     return o;
   }
 
-  function criarCampo(id, rotulo, props, dica) {
-    const inp = h('input', Object.assign({ id: 'f-' + id, name: id, type: 'text', autocomplete: 'off', 'aria-describedby': 'e-' + id }, props));
-    const err = h('div', { id: 'e-' + id, class: 'erro-campo', role: 'alert' });
-    return { id, inp, err,
-      el: h('div', { class: 'campo' }, h('label', { for: 'f-' + id }, rotulo), inp, dica ? h('div', { class: 'dica' }, dica) : null, err) };
+  function criarCampo(def) {
+    const base = { id: 'f-' + def.id, name: def.id, 'aria-describedby': 'e-' + def.id };
+    let inp;
+    if (def.opcoes) {
+      inp = h('select', base, def.opcoes.map(o => h('option', { value: o.valor }, o.rotulo)));
+      inp.value = def.valor || '';
+    } else {
+      inp = h('input', Object.assign({ type: 'text', autocomplete: 'off', value: def.valor || '' }, base, def.props));
+    }
+    const err = h('div', { id: 'e-' + def.id, class: 'erro-campo', role: 'alert' });
+    return { def, inp, err,
+      el: h('div', { class: 'campo' }, h('label', { for: 'f-' + def.id }, def.rotulo), inp,
+        def.dica ? h('div', { class: 'dica' }, def.dica) : null, err) };
   }
 
   function marcarErro(campo, msg) {
@@ -429,41 +436,28 @@
     campo.inp.classList.toggle('invalido', !!msg);
   }
 
-  /** Mesma biblioteca do servidor (validacao.js), para dar resposta imediata. O servidor continua sendo quem decide. */
-  function validarLocal(v) {
-    const erros = {};
-    const rc = Validacao.validarCpf(v.cpf);
-    const rn = Validacao.validarNome(v.nome);
-    const re = Validacao.validarEmail(v.email);
-    if (!rc.ok) erros.cpf = rc.erros[0];
-    if (!rn.ok) erros.nome = rn.erros[0];
-    if (!re.ok) erros.email = re.erros[0];
-    return erros;
-  }
+  /**
+   * op: { titulo, campos:[{id,rotulo,valor,dica,props,opcoes,mascara}], validar(valores)->{campo:msg},
+   *       enviar(valores)->Promise, aoSalvar(resultado), meta?, foco }
+   * A validação local dá resposta imediata; o servidor continua sendo quem decide.
+   */
+  function abrirFormulario(op) {
+    const dlg = $('#dlg-form');
+    const campos = {};
+    op.campos.forEach(def => { campos[def.id] = criarCampo(def); });
+    const ordem = op.campos.map(c => c.id);
+    const valores = () => { const v = {}; ordem.forEach(k => { v[k] = campos[k].inp.value; }); return v; };
 
-  function abrirFormulario(pessoa) {
-    const editando = !!pessoa;
-    const dlg = $('#dlg-pessoa');
-    const campos = {
-      cpf: criarCampo('cpf', 'CPF', { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14',
-        value: editando ? pessoa.cpf : '' }),
-      nome: criarCampo('nome', 'Nome completo', { value: editando ? pessoa.nome : '' },
-        'Sem abreviações: use o nome por extenso.'),
-      email: criarCampo('email', 'E-mail', { inputmode: 'email', value: editando ? pessoa.email : '' })
-    };
-    const ordem = ['cpf', 'nome', 'email'];
-
-    campos.cpf.inp.addEventListener('input', () => { campos.cpf.inp.value = mascaraCpf(campos.cpf.inp.value); });
     ordem.forEach(k => {
-      campos[k].inp.addEventListener('input', () => marcarErro(campos[k], ''));
-      campos[k].inp.addEventListener('blur', () => {
-        const v = campos[k].inp.value;
-        if (v.trim() === '') return;           // vazio só é cobrado ao salvar
-        marcarErro(campos[k], validarLocal(valores())[k]);
+      const c = campos[k];
+      if (c.def.mascara) c.inp.addEventListener('input', () => { c.inp.value = c.def.mascara(c.inp.value); });
+      c.inp.addEventListener('input', () => marcarErro(c, ''));
+      c.inp.addEventListener('blur', () => {
+        if (c.inp.value.trim() === '') return;     // vazio só é cobrado ao salvar
+        marcarErro(c, op.validar(valores())[k]);
       });
     });
 
-    const valores = () => ({ cpf: campos.cpf.inp.value, nome: campos.nome.inp.value, email: campos.email.inp.value });
     const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
     const salvar = h('button', { class: 'btn primario', type: 'submit', id: 'btn-salvar' }, 'Salvar');
     let enviando = false;
@@ -475,10 +469,10 @@
     }
 
     const form = h('form', { novalidate: true },
-      h('h2', { id: 'dlg-pessoa-titulo' }, editando ? 'Editar pessoa' : 'Nova pessoa'),
+      h('h2', { id: 'dlg-form-titulo' }, op.titulo),
       erroGeral,
       ordem.map(k => campos[k].el),
-      editando ? h('div', { class: 'meta' }, `Última alteração: ${fmtData(pessoa.alterado_em)} por ${pessoa.alterado_por || '—'}`) : null,
+      op.meta ? h('div', { class: 'meta' }, op.meta) : null,
       h('div', { class: 'rodape-janela' },
         h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), salvar));
 
@@ -487,20 +481,15 @@
       if (enviando) return;
       erroGeral.textContent = '';
       const v = valores();
-      const locais = validarLocal(v);
+      const locais = op.validar(v);
       mostrarErros(locais);
       if (Object.keys(locais).length) return;
 
       enviando = true; salvar.disabled = true; salvar.textContent = 'Salvando…';
       try {
-        const dados = editando ? Object.assign({ id: pessoa.id }, v) : v;
-        const r = await api(editando ? 'pessoas.editar' : 'pessoas.criar', dados);
+        const r = await op.enviar(v);
         dlg.close();
-        aviso(editando
-          ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Cadastro atualizado.')
-          : 'Pessoa cadastrada: ' + r.pessoa.nome + '.');
-        (r.avisos || []).forEach(a => aviso(a, 'atencao', 9000));
-        carregarPessoas();
+        op.aoSalvar(r);
       } catch (e) {
         if (e.codigo === 'VALIDACAO' && e.detalhes) {
           const erros = {};
@@ -516,35 +505,455 @@
 
     dlg.replaceChildren(form);
     dlg.showModal();
-    campos[editando ? 'nome' : 'cpf'].inp.focus();
+    (campos[op.foco] || campos[ordem[0]]).inp.focus();
   }
 
-  // ---------------------------------------------- Inativar / reativar
-  function confirmarInativar(p) {
+  // ------------------------------------------------ Confirmar e alterar situação
+  function confirmarAcao(o) {
     const dlg = $('#dlg-confirma');
-    const confirmar = h('button', { class: 'btn perigo', type: 'button', id: 'btn-confirmar' }, 'Inativar');
-    confirmar.addEventListener('click', async () => {
-      confirmar.disabled = true;
-      await alterarAtivo(p, 'NAO');
+    const botao = h('button', { class: 'btn perigo', type: 'button', id: 'btn-confirmar' }, o.botao);
+    botao.addEventListener('click', async () => {
+      botao.disabled = true;
+      await o.executar();
       dlg.close();
     });
     dlg.replaceChildren(h('div', { class: 'conteudo' },
-      h('h2', { id: 'dlg-confirma-titulo' }, 'Inativar cadastro?'),
-      h('p', {}, h('strong', {}, p.nome), ' deixa de aparecer na lista de ativos.'),
-      h('p', { class: 'dica' }, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.'),
+      h('h2', { id: 'dlg-confirma-titulo' }, o.titulo),
+      h('p', {}, h('strong', {}, o.nome), ' ', o.texto),
+      h('p', { class: 'dica' }, o.dica),
       h('div', { class: 'rodape-janela' },
-        h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), confirmar)));
+        h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), botao)));
     dlg.showModal();
   }
 
-  async function alterarAtivo(p, ativo) {
+  async function alterarAtivo(acao, item, ativo, aposSucesso) {
     try {
-      await api('pessoas.ativo', { id: p.id, ativo: ativo });
-      aviso(ativo === 'NAO' ? p.nome + ' foi inativado(a).' : p.nome + ' foi reativado(a).');
-      carregarPessoas();
+      await api(acao, { id: item.id, ativo: ativo });
+      aviso(ativo === 'NAO' ? item.nome + ' foi inativado(a).' : item.nome + ' foi reativado(a).');
+      aposSucesso();
     } catch (e) {
-      if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível concluir a ação.', 'erro');
+      if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível concluir a ação.', 'erro', 9000);
     }
+  }
+
+  function botoesAtivo(acao, item, aposSucesso, dicaInativar, forcar) {
+    if (!forcar && !podeInativar()) return null;
+    return item.ativo === 'NAO'
+      ? h('button', { class: 'btn mini', type: 'button', onclick: () => alterarAtivo(acao, item, 'SIM', aposSucesso) }, 'Reativar')
+      : h('button', { class: 'btn mini', type: 'button', onclick: () => confirmarAcao({
+          titulo: 'Inativar cadastro?', nome: item.nome, texto: 'deixa de aparecer nas listas de ativos.',
+          dica: dicaInativar, botao: 'Inativar', executar: () => alterarAtivo(acao, item, 'NAO', aposSucesso) }) }, 'Inativar');
+  }
+
+  // -------------------------------------------------------------- Pessoas
+  const P = { busca: '', ativo: 'SIM', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+
+  function abrirPessoas() {
+    const busca = h('input', {
+      type: 'search', id: 'busca', value: P.busca, placeholder: 'Buscar por nome, e-mail ou CPF',
+      'aria-label': 'Buscar pessoas', autocomplete: 'off',
+      oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
+    });
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Os papéis (articulador, FE, FM, cursista) são definidos nos vínculos.',
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => formPessoa(null) }, '+ Nova pessoa')),
+      h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarPessoas();
+  }
+
+  function carregarPessoas() {
+    return carregarLista(P,
+      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, pagina: P.pagina, porPagina: P.porPagina }),
+      () => desenharCaixa(P, {
+        colunas: ['Nome', 'CPF', 'E-mail', 'Situação', 'Última alteração', ''],
+        vazio: 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',
+        semResultado: 'Nenhuma pessoa encontrada com esses filtros.',
+        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM',
+        recarregar: carregarPessoas, paginado: true,
+        irPara: n => { P.pagina = n; carregarPessoas(); },
+        linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
+          h('td', { class: 'nome' }, p.nome),
+          h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
+          h('td', { 'data-rotulo': 'E-mail' }, p.email),
+          h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
+          celulaAlteracao(p),
+          h('td', { class: 'acoes' },
+            h('button', { class: 'btn mini', type: 'button', onclick: () => formPessoa(p) }, 'Editar'),
+            botoesAtivo('pessoas.ativo', p, carregarPessoas, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.', true)))
+      }));
+  }
+
+  /** Mesma biblioteca do servidor (validacao.js). */
+  function validarPessoaLocal(v) {
+    const erros = {};
+    const rc = Validacao.validarCpf(v.cpf), rn = Validacao.validarNome(v.nome), re = Validacao.validarEmail(v.email);
+    if (!rc.ok) erros.cpf = rc.erros[0];
+    if (!rn.ok) erros.nome = rn.erros[0];
+    if (!re.ok) erros.email = re.erros[0];
+    return erros;
+  }
+
+  function formPessoa(pessoa) {
+    const editando = !!pessoa;
+    abrirFormulario({
+      titulo: editando ? 'Editar pessoa' : 'Nova pessoa',
+      campos: [
+        { id: 'cpf', rotulo: 'CPF', valor: editando ? pessoa.cpf : '', mascara: mascaraCpf,
+          props: { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14' } },
+        { id: 'nome', rotulo: 'Nome completo', valor: editando ? pessoa.nome : '', dica: 'Sem abreviações: use o nome por extenso.' },
+        { id: 'email', rotulo: 'E-mail', valor: editando ? pessoa.email : '', props: { inputmode: 'email' } }
+      ],
+      validar: validarPessoaLocal,
+      enviar: v => api(editando ? 'pessoas.editar' : 'pessoas.criar', editando ? Object.assign({ id: pessoa.id }, v) : v),
+      aoSalvar: r => {
+        aviso(editando
+          ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Cadastro atualizado.')
+          : 'Pessoa cadastrada: ' + r.pessoa.nome + '.');
+        (r.avisos || []).forEach(a => aviso(a, 'atencao', 9000));
+        carregarPessoas();
+      },
+      meta: editando ? `Última alteração: ${fmtData(pessoa.alterado_em)} por ${pessoa.alterado_por || '—'}` : null,
+      foco: editando ? 'nome' : 'cpf'
+    });
+  }
+
+  // ------------------------------------------------- Polos e municípios
+  const L = {
+    aba: 'polos', todosPolos: [],
+    polos: { ativo: 'SIM', dados: null, carregando: false, erro: null, seq: 0 },
+    mun: { busca: '', polo_id: '', ativo: 'SIM', pagina: 1, porPagina: 25, sel: new Set(), selTodos: false, dados: null, carregando: false, erro: null, seq: 0 }
+  };
+
+  function abrirLocais() {
+    const abas = h('div', { class: 'abas', role: 'tablist' },
+      [['polos', 'Polos'], ['municipios', 'Municípios']].map(([id, rotulo]) =>
+        h('button', { type: 'button', role: 'tab', id: 'aba-' + id, class: 'aba', 'aria-selected': L.aba === id ? 'true' : 'false',
+          onclick: () => { L.aba = id; abrirLocais(); } }, rotulo)));
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Polos e municípios', 'Cada município pode ter um único polo. Atribua em lote marcando vários municípios.'),
+      abas, h('div', { id: 'painel-locais' }));
+    if (L.aba === 'polos') painelPolos(); else painelMunicipios();
+  }
+
+  // ---- Polos
+  function painelPolos() {
+    $('#painel-locais').replaceChildren(
+      h('div', { class: 'barra' }, filtroAtivo(L.polos.ativo, v => { L.polos.ativo = v; carregarPolos(); }),
+        h('span', { class: 'espaco' }),
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-novo-polo', onclick: () => formPolo(null) }, '+ Novo polo')),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarPolos();
+  }
+
+  function carregarPolos() {
+    return carregarLista(L.polos,
+      () => api('polos.listar', { ativo: L.polos.ativo }),
+      () => desenharCaixa(L.polos, {
+        colunas: ['Polo', 'Municípios ativos', 'Situação', 'Última alteração', ''],
+        vazio: 'Nenhum polo cadastrado ainda. Clique em "+ Novo polo" para começar.',
+        semResultado: 'Nenhum polo encontrado com esse filtro.',
+        filtrando: () => L.polos.ativo !== 'SIM',
+        recarregar: carregarPolos, paginado: false,
+        linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
+          h('td', { class: 'nome' }, p.nome),
+          h('td', { 'data-rotulo': 'Municípios ativos' }, String(p.qtd_municipios)),
+          h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
+          celulaAlteracao(p),
+          h('td', { class: 'acoes' },
+            h('button', { class: 'btn mini', type: 'button', onclick: () => formPolo(p) }, 'Editar'),
+            botoesAtivo('polos.ativo', p, carregarPolos, 'Só é possível se o polo não tiver municípios ativos. Nada é apagado.')))
+      }));
+  }
+
+  const validarPoloLocal = v => {
+    const r = Validacao.validarNomeLugar(v.nome, 'Nome do polo');
+    return r.ok ? {} : { nome: r.erros[0] };
+  };
+
+  function formPolo(polo) {
+    const editando = !!polo;
+    abrirFormulario({
+      titulo: editando ? 'Editar polo' : 'Novo polo',
+      campos: [{ id: 'nome', rotulo: 'Nome do polo', valor: editando ? polo.nome : '' }],
+      validar: validarPoloLocal,
+      enviar: v => api(editando ? 'polos.editar' : 'polos.criar', editando ? { id: polo.id, nome: v.nome } : { nome: v.nome }),
+      aoSalvar: r => {
+        aviso(editando ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Polo atualizado.') : 'Polo cadastrado: ' + r.polo.nome + '.');
+        carregarPolos();
+      },
+      meta: editando ? `Última alteração: ${fmtData(polo.alterado_em)} por ${polo.alterado_por || '—'}` : null,
+      foco: 'nome'
+    });
+  }
+
+  // ---- Municípios
+  const SEM_POLO = '__sem__';
+  const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+
+  function filtroServidor() {
+    const M = L.mun;
+    return { busca: M.busca, ativo: M.ativo,
+      sem_polo: M.polo_id === SEM_POLO ? true : undefined,
+      polo_id: M.polo_id && M.polo_id !== SEM_POLO ? M.polo_id : undefined };
+  }
+
+  function mudouFiltroMun() {
+    L.mun.pagina = 1; L.mun.sel.clear(); L.mun.selTodos = false;
+    carregarMunicipios();
+  }
+
+  async function painelMunicipios() {
+    const painel = $('#painel-locais');
+    painel.replaceChildren(h('div', { class: 'estado' }, 'Carregando…'));
+    try {
+      L.todosPolos = (await api('polos.listar', { ativo: '' })).itens;
+    } catch (e) {
+      painel.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível carregar os polos.', ' ',
+        h('button', { class: 'btn mini', type: 'button', onclick: painelMunicipios }, 'Tentar de novo')));
+      return;
+    }
+    if (L.aba !== 'municipios') return;       // a pessoa já trocou de aba
+
+    const busca = h('input', {
+      type: 'search', id: 'busca', value: L.mun.busca, placeholder: 'Buscar município', 'aria-label': 'Buscar município', autocomplete: 'off',
+      oninput: debounce(ev => { L.mun.busca = ev.target.value; mudouFiltroMun(); }, 350)
+    });
+    const filtroPolo = h('select', { id: 'filtro-polo', 'aria-label': 'Polo',
+      onchange: ev => { L.mun.polo_id = ev.target.value; mudouFiltroMun(); } },
+      h('option', { value: '' }, 'Todos os polos'),
+      h('option', { value: SEM_POLO }, 'Sem polo'),
+      L.todosPolos.map(p => h('option', { value: p.id }, p.nome + (p.ativo === 'NAO' ? ' (inativo)' : ''))));
+    filtroPolo.value = L.mun.polo_id;
+
+    painel.replaceChildren(
+      h('div', { class: 'barra' }, busca, filtroPolo, filtroAtivo(L.mun.ativo, v => { L.mun.ativo = v; mudouFiltroMun(); }),
+        h('button', { class: 'btn', type: 'button', id: 'btn-colar', onclick: () => dialogoLote({ origem: 'nomes' }) }, 'Colar lista de nomes'),
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-novo-mun', onclick: () => formMunicipio(null) }, '+ Novo município')),
+      h('div', { id: 'faixa-sem-polo' }),
+      h('div', { id: 'barra-sel' }),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarMunicipios();
+  }
+
+  function desenharFaixas() {
+    const M = L.mun, d = M.dados;
+    const faixa = $('#faixa-sem-polo'), barra = $('#barra-sel');
+    if (!faixa || !barra) return;
+    preencher(faixa, d && d.sem_polo_total > 0 && M.polo_id !== SEM_POLO
+      ? h('div', { class: 'faixa-info' }, `${d.sem_polo_total.toLocaleString('pt-BR')} municípios ativos ainda não têm polo. `,
+          h('button', { class: 'btn mini', type: 'button', id: 'btn-ver-sem-polo',
+            onclick: () => { M.polo_id = SEM_POLO; const f = $('#filtro-polo'); if (f) f.value = SEM_POLO; mudouFiltroMun(); } }, 'Ver quais'))
+      : null);
+
+    const n = M.selTodos ? (d ? d.total : 0) : M.sel.size;
+    if (!d || n === 0) {
+      preencher(barra, d && d.total > 0
+        ? h('div', { class: 'dica', style: 'margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap' },
+            'Marque os municípios para atribuir um polo a vários de uma vez.',
+            h('button', { class: 'btn mini', type: 'button', id: 'btn-sel-pagina', onclick: selecionarPagina }, 'Selecionar os desta página'))
+        : null);
+      return;
+    }
+    const naPagina = d.itens.length;
+    preencher(barra, h('div', { class: 'faixa-sel' },
+      h('strong', { id: 'sel-qtd' }, `${n.toLocaleString('pt-BR')} ${n === 1 ? 'selecionado' : 'selecionados'}`),
+      !M.selTodos && d.total > naPagina
+        ? h('button', { class: 'btn mini', type: 'button', id: 'btn-sel-todos',
+            onclick: () => { M.selTodos = true; atualizarSelecao(); } }, `Selecionar os ${d.total.toLocaleString('pt-BR')} do filtro`)
+        : null,
+      h('span', { class: 'espaco' }),
+      h('button', { class: 'btn primario', type: 'button', id: 'btn-atribuir',
+        onclick: () => dialogoLote({ origem: M.selTodos ? 'filtro' : 'ids' }) }, 'Atribuir polo…'),
+      h('button', { class: 'btn', type: 'button', id: 'btn-limpar-sel',
+        onclick: () => { M.sel.clear(); M.selTodos = false; atualizarSelecao(); } }, 'Limpar seleção')));
+  }
+
+  /** replaceChildren que ignora null/false (replaceChildren(null) escreveria o texto "null"). */
+  function preencher(el, ...filhos) {
+    el.replaceChildren(...filhos.flat().filter(f => f !== null && f !== undefined && f !== false));
+  }
+
+  function selecionarPagina() {
+    const M = L.mun;
+    (M.dados ? M.dados.itens : []).forEach(m => M.sel.add(m.id));
+    atualizarSelecao();
+  }
+
+  /** Atualiza faixa, caixas da página e a caixa do cabeçalho sem redesenhar a tabela. */
+  function atualizarSelecao() {
+    const M = L.mun;
+    document.querySelectorAll('#lista input.sel-linha').forEach(c => {
+      c.checked = M.selTodos || M.sel.has(c.value);
+    });
+    const topo = $('#sel-pagina');
+    if (topo && M.dados) {
+      const marcadas = M.dados.itens.filter(m => M.selTodos || M.sel.has(m.id)).length;
+      topo.checked = marcadas > 0 && marcadas === M.dados.itens.length;
+      topo.indeterminate = marcadas > 0 && marcadas < M.dados.itens.length;
+    }
+    desenharFaixas();
+  }
+
+  function carregarMunicipios() {
+    const M = L.mun;
+    return carregarLista(M,
+      () => api('municipios.listar', Object.assign(filtroServidor(), { pagina: M.pagina, porPagina: M.porPagina })),
+      () => {
+        desenharCaixa(M, {
+          colunas: [
+            h('input', { type: 'checkbox', id: 'sel-pagina', 'aria-label': 'Selecionar todos desta página',
+              onchange: ev => {
+                (M.dados ? M.dados.itens : []).forEach(m => { if (ev.target.checked) M.sel.add(m.id); else M.sel.delete(m.id); });
+                if (!ev.target.checked) M.selTodos = false;
+                atualizarSelecao();
+              } }),
+            'Município', 'UF', 'Polo', 'Situação', 'Última alteração', ''],
+          vazio: 'Nenhum município cadastrado ainda. Clique em "+ Novo município" ou carregue a lista do IBGE (veja o LEIA-ME).',
+          semResultado: 'Nenhum município encontrado com esses filtros.',
+          filtrando: () => M.busca.trim() !== '' || M.polo_id !== '' || M.ativo !== 'SIM',
+          recarregar: carregarMunicipios, paginado: true,
+          irPara: n => { M.pagina = n; carregarMunicipios(); },
+          linha: m => h('tr', { class: m.ativo === 'NAO' ? 'inativo' : '' },
+            h('td', { class: 'sel' }, h('input', { type: 'checkbox', class: 'sel-linha', value: m.id, 'aria-label': 'Selecionar ' + m.nome,
+              checked: M.selTodos || M.sel.has(m.id),
+              onchange: ev => { if (ev.target.checked) M.sel.add(m.id); else { M.sel.delete(m.id); M.selTodos = false; } atualizarSelecao(); } })),
+            h('td', { class: 'nome' }, m.nome),
+            h('td', { 'data-rotulo': 'UF' }, m.uf),
+            h('td', { 'data-rotulo': 'Polo' }, m.polo_nome || h('span', { class: 'sem-polo' }, 'Sem polo')),
+            h('td', { 'data-rotulo': 'Situação' }, selo(m.ativo)),
+            celulaAlteracao(m),
+            h('td', { class: 'acoes' },
+              h('button', { class: 'btn mini', type: 'button', onclick: () => formMunicipio(m) }, 'Editar'),
+              botoesAtivo('municipios.ativo', m, carregarMunicipios, 'Só é possível reativar se o polo dele estiver ativo. Nada é apagado.')))
+        });
+        atualizarSelecao();
+      });
+  }
+
+  /**
+   * Atribuição de polo em lote. origem: 'ids' (selecionados), 'filtro' (todos do filtro) ou 'nomes' (lista colada).
+   * Sempre simula primeiro e mostra o resultado; só grava depois da confirmação.
+   */
+  function dialogoLote(o) {
+    const M = L.mun, dlg = $('#dlg-confirma');
+    const ativos = L.todosPolos.filter(p => p.ativo === 'SIM');
+    const selPolo = h('select', { id: 'lote-polo', 'aria-label': 'Polo' },
+      h('option', { value: '' }, 'Escolha o polo…'),
+      ativos.map(p => h('option', { value: p.id }, p.nome)),
+      h('option', { value: SEM_POLO }, '(Remover o polo)'));
+    const area = o.origem === 'nomes'
+      ? h('div', { class: 'campo' }, h('label', { for: 'lote-nomes' }, 'Nomes dos municípios (um por linha)'),
+          h('textarea', { id: 'lote-nomes', rows: 8, placeholder: 'Guarulhos\nArujá\nMogi das Cruzes',
+            style: 'width:100%;padding:9px 12px;border:1px solid #c4ccd4;border-radius:8px;font:inherit' }),
+          h('div', { class: 'dica' }, 'Procura em São Paulo, ignorando acentos e maiúsculas. Dá para colar direto de uma planilha.'))
+      : h('p', {}, o.origem === 'filtro'
+          ? `Todos os ${M.dados.total.toLocaleString('pt-BR')} municípios do filtro atual.`
+          : `${M.sel.size.toLocaleString('pt-BR')} município(s) selecionado(s).`);
+    const resultado = h('div', { id: 'lote-resultado', role: 'status' });
+    const erro = h('div', { class: 'erro-geral', role: 'alert' });
+    const btnConferir = h('button', { class: 'btn primario', type: 'button', id: 'lote-conferir' }, 'Conferir');
+    const btnAplicar = h('button', { class: 'btn primario', type: 'button', id: 'lote-aplicar', hidden: true }, 'Confirmar atribuição');
+    let ultimo = null;
+
+    const montar = simular => {
+      const base = { polo_id: selPolo.value === SEM_POLO ? '' : selPolo.value, simular: simular };
+      if (o.origem === 'ids') base.ids = Array.from(M.sel);
+      else if (o.origem === 'filtro') base.filtro = filtroServidor();
+      else base.nomes = $('#lote-nomes').value.split(/\r?\n|;|\t/).map(x => x.trim()).filter(Boolean);
+      return base;
+    };
+    const assinatura = () => JSON.stringify([selPolo.value, o.origem === 'nomes' ? $('#lote-nomes').value : '']);
+    const invalidar = () => { btnAplicar.hidden = true; resultado.replaceChildren(); ultimo = null; };
+    selPolo.addEventListener('change', invalidar);
+    if (o.origem === 'nomes') area.querySelector('textarea').addEventListener('input', invalidar);
+
+    btnConferir.addEventListener('click', async () => {
+      erro.textContent = ''; invalidar();
+      if (!selPolo.value) { erro.textContent = 'Escolha o polo.'; return; }
+      if (o.origem === 'nomes' && !$('#lote-nomes').value.trim()) { erro.textContent = 'Cole ao menos um nome.'; return; }
+      btnConferir.disabled = true;
+      try {
+        const r = await api('municipios.atribuirPolo', montar(true));
+        ultimo = assinatura();
+        const faltam = r.nao_encontrados_total;
+        preencher(resultado,
+          h('p', {}, h('strong', {}, `${r.a_alterar.toLocaleString('pt-BR')} município(s) passarão para: ${r.polo_nome}.`)),
+          r.sem_mudanca > 0 ? h('p', { class: 'dica' }, `${r.sem_mudanca} já estavam nesse polo.`) : null,
+          r.repetidos > 0 ? h('p', { class: 'dica' }, `${r.repetidos} repetido(s) na lista foram ignorados.`) : null,
+          faltam > 0 ? h('div', { class: 'erro-geral', id: 'lote-faltam' },
+            `${faltam} nome(s) não encontrado(s): ` + r.nao_encontrados.join(', ') + (faltam > r.nao_encontrados.length ? '…' : '') +
+            '. Corrija e confira de novo, ou aplique assim mesmo para os encontrados.') : null);
+        btnAplicar.hidden = r.a_alterar === 0;
+        if (r.a_alterar === 0 && faltam === 0) resultado.append(h('p', { class: 'dica' }, 'Nada a alterar.'));
+      } catch (e) {
+        if (e.codigo !== 'TOKEN') erro.textContent = e.erro || 'Não foi possível conferir.';
+      }
+      btnConferir.disabled = false;
+    });
+
+    btnAplicar.addEventListener('click', async () => {
+      if (ultimo !== assinatura()) { invalidar(); return; }
+      btnAplicar.disabled = true; btnConferir.disabled = true;
+      try {
+        const r = await api('municipios.atribuirPolo', montar(false));
+        dlg.close();
+        aviso(`${r.alterados.toLocaleString('pt-BR')} município(s) atualizado(s) para ${r.polo_nome}.`);
+        M.sel.clear(); M.selTodos = false;
+        carregarMunicipios();
+      } catch (e) {
+        if (e.codigo !== 'TOKEN') erro.textContent = e.erro || 'Não foi possível aplicar.';
+        btnAplicar.disabled = false; btnConferir.disabled = false;
+      }
+    });
+
+    dlg.replaceChildren(h('div', { class: 'conteudo' },
+      h('h2', { id: 'dlg-confirma-titulo' }, 'Atribuir polo'),
+      area,
+      h('div', { class: 'campo' }, h('label', { for: 'lote-polo' }, 'Polo'), selPolo),
+      erro, resultado,
+      h('div', { class: 'rodape-janela' },
+        h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), btnConferir, btnAplicar)));
+    dlg.showModal();
+  }
+
+  function validarMunicipioLocal(v) {
+    const erros = {};
+    const r = Validacao.validarNomeLugar(v.nome, 'Nome do município');
+    if (!r.ok) erros.nome = r.erros[0];
+    if (!UFS.includes(v.uf)) erros.uf = 'Escolha a UF.';
+    return erros;
+  }
+
+  async function formMunicipio(m) {
+    const editando = !!m;
+    let ativos;
+    try {
+      ativos = (await api('polos.listar', { ativo: 'SIM' })).itens;
+    } catch (e) {
+      if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível carregar os polos.', 'erro');
+      return;
+    }
+    const opcoes = [{ valor: '', rotulo: '(Sem polo)' }].concat(ativos.map(p => ({ valor: p.id, rotulo: p.nome })));
+    if (editando && m.polo_id && !ativos.some(p => p.id === m.polo_id)) opcoes.push({ valor: m.polo_id, rotulo: m.polo_nome + ' (inativo)' });
+
+    abrirFormulario({
+      titulo: editando ? 'Editar município' : 'Novo município',
+      campos: [
+        { id: 'uf', rotulo: 'UF', valor: editando ? m.uf : 'SP', opcoes: UFS.map(u => ({ valor: u, rotulo: u })) },
+        { id: 'nome', rotulo: 'Nome do município', valor: editando ? m.nome : '' },
+        { id: 'polo_id', rotulo: 'Polo', valor: editando ? m.polo_id : '', opcoes: opcoes,
+          dica: 'Pode ficar sem polo e ser definido depois, em lote.' }
+      ],
+      validar: validarMunicipioLocal,
+      enviar: v => api(editando ? 'municipios.editar' : 'municipios.criar', editando ? Object.assign({ id: m.id }, v) : v),
+      aoSalvar: r => {
+        aviso(editando ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Município atualizado.') : 'Município cadastrado: ' + r.municipio.nome + '.');
+        carregarMunicipios();
+      },
+      meta: editando ? `Última alteração: ${fmtData(m.alterado_em)} por ${m.alterado_por || '—'}` : null,
+      foco: 'nome'
+    });
   }
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
