@@ -108,10 +108,6 @@
   .barra .espaco { flex: 1; }
   .papel { display: inline-block; font-size: .78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #e3edf8; color: #1d4e7a; margin: 0 4px 4px 0; white-space: nowrap; }
   .papel.inativo { background: #eceff2; color: #6a7681; text-decoration: line-through; }
-  tr.clicavel { cursor: pointer; }
-  tr.clicavel:hover td { background: #f3f7fb; }
-  .link-nome { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; }
-  .link-nome:hover, .link-nome:focus-visible { text-decoration: underline; }
   .item-papel { border: 1px solid var(--borda, #d6dce2); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
   .item-papel.inativo { opacity: .65; }
   .item-papel .info { flex: 1; min-width: 220px; }
@@ -613,8 +609,8 @@
   const LOTE_AJUDA = {
     articulador: 'Articuladores: a data de nascimento é opcional.',
     FE: 'As FEs ficam vinculadas ao polo escolhido. Data de nascimento obrigatória.',
-    FM: 'As FMs entram no polo escolhido sem FE e município; complete depois em Pessoas › Papéis. Data de nascimento obrigatória.',
-    cursista: 'Os cursistas entram no polo escolhido sem FM; complete depois em Pessoas › Papéis. Data de nascimento obrigatória.'
+    FM: 'As FMs entram sem FE e município (e sem polo, que vem da FE); complete depois em Vinculações ou na ficha da pessoa. Data de nascimento obrigatória.',
+    cursista: 'Os cursistas entram sem FM (o polo vem da FM); complete depois em Vinculações ou na ficha da pessoa. Data de nascimento obrigatória.'
   };
   const LOTE_SINONIMOS = { cpf: ['cpf'], nome: ['nome', 'nome completo'], email: ['email', 'e-mail'], data_nascimento: ['data_nascimento', 'data de nascimento', 'nascimento', 'data nascimento'] };
   const LOTE_BLOCO = 200;
@@ -680,13 +676,13 @@
   function abrirLote() {
     L_.linhas = []; L_.verificado = null; L_.resultados = [];
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Importação em lote', 'Escolha o macro-polo, o polo e o papel; a planilha traz CPF, nome, e-mail e data de nascimento. Importe um papel por vez. Pode repetir a importação: quem já existe é ignorado.'),
+      cabecalhoPagina('Importação em lote', 'Escolha o papel (para FE, também o macro-polo e o polo); a planilha traz CPF, nome, e-mail e data de nascimento. FM e cursista herdam o polo ao serem vinculadas. Importe um papel por vez. Pode repetir a importação: quem já existe é ignorado.'),
       h('div', { class: 'cartao', style: 'padding:16px' },
-        h('div', { class: 'barra' },
+        h('div', { class: 'barra', id: 'lote-barra-polo' },
           h('label', {}, 'Macro-polo ', h('select', { id: 'lote-macro', onchange: e => { L_.macropolo_id = e.target.value; L_.polo_id = ''; desenharPolosLote(); limparLote(); } })),
           h('label', {}, 'Polo ', h('select', { id: 'lote-polo', onchange: e => { L_.polo_id = e.target.value; limparLote(); } }))),
         h('div', { class: 'barra' },
-          h('label', {}, 'Papel ', h('select', { id: 'lote-papel', onchange: e => { L_.papel = e.target.value; abrirLote.ajuda(); limparLote(); } },
+          h('label', {}, 'Papel ', h('select', { id: 'lote-papel', onchange: e => { L_.papel = e.target.value; abrirLote.ajuda(); mostrarPoloLote(); limparLote(); } },
             ...Object.keys(LOTE_ROTULO).map(k => h('option', { value: k, selected: k === L_.papel }, LOTE_ROTULO[k])))),
           h('button', { class: 'btn', type: 'button', id: 'lote-modelo', onclick: () => baixarArquivo('modelo-' + L_.papel + '.csv', LOTE_COLUNAS.join(';') + '\n') }, 'Baixar modelo (CSV)'),
           h('label', { class: 'btn' }, 'Abrir arquivo…', h('input', { type: 'file', id: 'lote-arquivo', accept: '.csv,.tsv,.txt', style: 'display:none',
@@ -698,7 +694,7 @@
           h('button', { class: 'btn primario', type: 'button', id: 'lote-verificar', onclick: () => executarLote(true) }, 'Verificar'),
           h('button', { class: 'btn primario', type: 'button', id: 'lote-importar', disabled: true, onclick: () => executarLote(false) }, 'Importar'))),
       h('div', { id: 'lote-saida', 'aria-live': 'polite' }));
-    abrirLote.ajuda();
+    abrirLote.ajuda(); mostrarPoloLote();
     carregarLocaisLote();
   }
   async function carregarLocaisLote() {
@@ -726,10 +722,12 @@
     $('#lote-saida').replaceChildren();
   }
 
+  function mostrarPoloLote() { const b = $('#lote-barra-polo'); if (b) b.hidden = L_.papel !== 'FE'; }
+
   async function executarLote(simular) {
     if (L_.ocupado) return;
     const p = montarLinhasLote($('#lote-texto').value, L_.papel);
-    if (!L_.macropolo_id || !L_.polo_id) { aviso('Escolha o macro-polo e o polo antes de continuar.', 'erro'); return; }
+    if (L_.papel === 'FE' && (!L_.macropolo_id || !L_.polo_id)) { aviso('Escolha o macro-polo e o polo da FE antes de continuar.', 'erro'); return; }
     if (p.erro) { aviso(p.erro, 'erro'); return; }
     L_.ocupado = true;
     $('#lote-verificar').disabled = true; $('#lote-importar').disabled = true;
@@ -740,7 +738,7 @@
     try {
       for (let i = 0; i < total; i += LOTE_BLOCO) {
         saida.replaceChildren(h('p', { class: 'dica', id: 'lote-progresso' }, (simular ? 'Verificando ' : 'Importando ') + Math.min(i + LOTE_BLOCO, total) + ' de ' + total + '…'));
-        const r = await api('importacao.processar', { papel: L_.papel, macropolo_id: L_.macropolo_id, polo_id: L_.polo_id, linhas: p.linhas.slice(i, i + LOTE_BLOCO), simular });
+        const r = await api('importacao.processar', { papel: L_.papel, macropolo_id: L_.papel === 'FE' ? L_.macropolo_id : undefined, polo_id: L_.papel === 'FE' ? L_.polo_id : undefined, linhas: p.linhas.slice(i, i + LOTE_BLOCO), simular });
         Object.keys(resumo).forEach(k => { resumo[k] += r.resumo[k]; });
         r.linhas.forEach(x => acumulado.push(x));
       }
@@ -1136,7 +1134,7 @@
   const ORDEM_PAPEIS = ['articulador', 'FE', 'FM', 'cursista'];
   const DICA_PAPEL = {
     articulador: 'Informativo: municípios que acompanha (opcional).',
-    FE: 'Formadora estadual. O polo é o escolhido acima.',
+    FE: 'Formadora estadual. O macro-polo e o polo são definidos aqui e valem para as FMs e cursistas dela.',
     FM: 'Formadora municipal: informe a FE e o município (pode completar depois em Vinculações).',
     cursista: 'Informe a FM. O município e a FE vêm da FM (pode completar depois em Vinculações).'
   };
@@ -1216,8 +1214,8 @@
     campos.data_nascimento.inp.addEventListener('input', () => { campos.data_nascimento.inp.value = mascaraData(campos.data_nascimento.inp.value); });
 
     // ---- polo comum aos papéis
-    const comPolo = vinculos.filter(v => v.polo && v.ativo !== 'NAO')[0] || vinculos.filter(v => v.polo)[0];
-    const poloIni = comPolo ? polos.filter(p => p.id === comPolo.polo.id)[0] : null;
+    const feAtual = doPapel.FE && doPapel.FE.polo ? doPapel.FE : null;      // polo é dado só da FE
+    const poloIni = feAtual ? polos.filter(p => p.id === feAtual.polo.id)[0] : null;
     const campoMacro = criarCampo({ id: 'macropolo_id', rotulo: 'Macro-polo', valor: poloIni ? poloIni.macropolo_id : '',
       opcoes: [{ valor: '', rotulo: 'Escolha…' }].concat(macros.map(m => ({ valor: m.id, rotulo: m.nome }))) });
     const campoPolo = criarCampo({ id: 'polo_id', rotulo: 'Polo', valor: '', opcoes: [{ valor: '', rotulo: 'Escolha o macro-polo antes' }] });
@@ -1255,7 +1253,10 @@
         return h('div', {}, chips, busca.el, err('municipios_ids'));
       }
       if (papel === 'FM') {
-        const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: v ? v.fe : null, erro: err('fe_vinculo_id') });
+        const herdado = h('div', { class: 'dica', id: 'polo-herdado-FM' });
+        const mostraPolo = pv => { herdado.textContent = pv ? 'Macro-polo › polo (herdados da FE): ' + pv.macropolo_nome + ' › ' + pv.nome + '. Só se altera na ficha da FE.' : 'O macro-polo e o polo vêm da FE escolhida.'; };
+        mostraPolo(v ? v.polo : null);
+        const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: v ? v.fe : null, erro: err('fe_vinculo_id'), aoMudar: x => mostraPolo(x ? x.polo : null) });
         let munEsc = v && v.municipio ? { id: v.municipio.id, nome: v.municipio.nome } : null;
         const area = h('div', { id: 'sel-municipio_id' });
         const desenhaMun = () => {
@@ -1267,15 +1268,19 @@
         };
         desenhaMun();
         colet.FM = () => ({ fe_vinculo_id: sFE.valor(), municipio_id: munEsc ? munEsc.id : '' });
-        return h('div', {}, sFE.el, h('div', { class: 'campo' }, h('label', {}, 'Município da FM'), area, err('municipio_id')));
+        return h('div', {}, sFE.el, herdado, h('div', { class: 'campo' }, h('label', {}, 'Município da FM'), area, err('municipio_id')));
       }
       if (papel === 'cursista') {
-        const sFM = seletorVinculo({ id: 'fm_vinculo_id', rotulo: 'FM da cursista', papel: 'FM', inicial: v ? v.fm : null, erro: err('fm_vinculo_id'),
+        const herdado = h('div', { class: 'dica', id: 'polo-herdado-cursista' });
+        const mostraPolo = pv => { herdado.textContent = pv ? 'Macro-polo › polo (herdados da FM, que herdou da FE): ' + pv.macropolo_nome + ' › ' + pv.nome + '.' : 'O macro-polo e o polo vêm da FM escolhida (que herdou da FE).'; };
+        mostraPolo(v ? v.polo : null);
+        const sFM = seletorVinculo({ id: 'fm_vinculo_id', rotulo: 'FM da cursista', papel: 'FM', inicial: v ? v.fm : null, erro: err('fm_vinculo_id'), aoMudar: x => mostraPolo(x ? x.polo : null),
           extra: x => [x.municipio ? x.municipio.nome : '', x.fe ? 'FE ' + x.fe.nome : ''].filter(Boolean).join(' · ') });
         colet.cursista = () => ({ fm_vinculo_id: sFM.valor() });
-        return sFM.el;
+        return h('div', {}, sFM.el, herdado);
       }
-      return null;                                // FE: sem campos extras
+      if (papel === 'FE') return h('div', { class: 'barra', style: 'margin:0' }, campoMacro.el, campoPolo.el);
+      return null;
     }
 
     const linhas = ORDEM_PAPEIS.map(papel => {
@@ -1365,7 +1370,6 @@
       campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el,
       secao('Papéis neste ciclo'),
       h('p', { class: 'dica' }, 'Marque os papéis da pessoa e preencha os detalhes. Desmarcar inativa o papel (nada é apagado).'),
-      h('div', { class: 'barra', style: 'margin:0 0 8px' }, campoMacro.el, campoPolo.el),
       errPapeis, ...linhas,
       h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', id: 'btn-fechar-ficha', onclick: () => dlg.close() }, 'Cancelar'), salvar)));
     campos[nova ? 'cpf' : 'nome'].inp.focus();
@@ -1382,7 +1386,7 @@
       oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
     });
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Clique no nome para abrir a ficha: dados, papéis (articulador, FE, FM, cursista), polo, FE/FM e município.',
+      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Use o botão Abrir para ver e editar a ficha: dados, papéis (articulador, FE, FM, cursista), FE/FM e município. Macro-polo e polo são da FE; FM e cursista herdam.',
         h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => abrirFicha(null) }, '+ Nova pessoa')),
       h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
       h('div', { class: 'barra', id: 'filtros-pessoas' },
@@ -1425,9 +1429,8 @@
         filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== '' || P.macropolo_id !== '' || P.polo_id !== '',
         recarregar: carregarPessoas, paginado: true,
         irPara: n => { P.pagina = n; carregarPessoas(); },
-        linha: p => h('tr', { class: (p.ativo === 'NAO' ? 'inativo ' : '') + 'clicavel', title: 'Abrir a ficha de ' + p.nome,
-          onclick: ev => { if (!ev.target.closest('button, a, input, select')) abrirFicha(p); } },
-          h('td', { class: 'nome' }, h('button', { type: 'button', class: 'link-nome', onclick: () => abrirFicha(p) }, p.nome)),
+        linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
+          h('td', { class: 'nome' }, p.nome),
           h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
           h('td', { 'data-rotulo': 'Nascimento' }, p.data_nascimento || '—'),
           h('td', { 'data-rotulo': 'E-mail' }, p.email),
@@ -1437,6 +1440,7 @@
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
           celulaAlteracao(p),
           h('td', { class: 'acoes' },
+            h('button', { class: 'btn mini', type: 'button', 'aria-label': 'Abrir a ficha de ' + p.nome, onclick: () => abrirFicha(p) }, 'Abrir'),
             botoesAtivo('pessoas.ativo', p, carregarPessoas, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.', true)))
       }));
   }
