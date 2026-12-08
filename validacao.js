@@ -269,12 +269,55 @@ var Validacao = (function () {
     return r;
   }
 
+  /**
+   * Data de nascimento no padrão dd/mm/aaaa. Aceita d/m/aaaa, separadores - . e aaaa-mm-dd.
+   * Rejeita data inexistente (31/02), futura ou anterior a 1900. Idade estranha só gera aviso.
+   * Vazio é erro ("não informada"); quem tratar como opcional deve checar o vazio antes.
+   */
+  function ehData(x) { return Object.prototype.toString.call(x) === '[object Date]'; }
+
+  function validarDataNascimento(entrada, hoje) {
+    var r = { ok: false, valor: null, erros: [], avisos: [] };
+    if (ehData(entrada) && !isNaN(entrada.getTime())) {
+      entrada = ('0' + entrada.getDate()).slice(-2) + '/' + ('0' + (entrada.getMonth() + 1)).slice(-2) + '/' + entrada.getFullYear();
+    }
+    if (entrada === null || entrada === undefined || String(entrada).trim() === '') {
+      r.erros.push('Data de nascimento não informada.');
+      return r;
+    }
+    var t = String(entrada).trim();
+    var d, m, a, k;
+    if ((k = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) { a = +k[1]; m = +k[2]; d = +k[3]; }
+    else if ((k = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(t))) { d = +k[1]; m = +k[2]; a = +k[3]; }
+    else if ((k = /^(\d{2})(\d{2})(\d{4})$/.exec(t))) { d = +k[1]; m = +k[2]; a = +k[3]; }
+    else {
+      r.erros.push('Data de nascimento deve estar no formato dd/mm/aaaa.');
+      return r;
+    }
+    var dt = new Date(a, m - 1, d);
+    if (m < 1 || m > 12 || d < 1 || dt.getFullYear() !== a || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+      r.erros.push('Data de nascimento inexistente.');
+      return r;
+    }
+    var ref = ehData(hoje) ? hoje : new Date();
+    var hojeZero = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+    if (dt > hojeZero) { r.erros.push('Data de nascimento não pode ser futura.'); return r; }
+    if (a < 1900) { r.erros.push('Data de nascimento anterior a 1900.'); return r; }
+    var idade = ref.getFullYear() - a - ((ref.getMonth() < m - 1 || (ref.getMonth() === m - 1 && ref.getDate() < d)) ? 1 : 0);
+    if (idade < 16) r.avisos.push('Idade menor que 16 anos. Confira a data.');
+    else if (idade > 90) r.avisos.push('Idade maior que 90 anos. Confira a data.');
+    r.ok = true;
+    r.valor = ('0' + d).slice(-2) + '/' + ('0' + m).slice(-2) + '/' + a;
+    return r;
+  }
+
   return {
     validarCpf: validarCpf,
     formatarCpf: formatarCpf,
     cpfSomenteDigitos: cpfSomenteDigitos,
     validarNome: validarNome,
     validarNomeLugar: validarNomeLugar,
-    validarEmail: validarEmail
+    validarEmail: validarEmail,
+    validarDataNascimento: validarDataNascimento
   };
 })();

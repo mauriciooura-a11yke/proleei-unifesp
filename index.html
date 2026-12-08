@@ -425,6 +425,14 @@
   }
 
   // ------------------------------------------------- Formulário genérico
+  function mascaraData(valor) {
+    const d = valor.replace(/\D/g, '').slice(0, 8);
+    let o = d.slice(0, 2);
+    if (d.length > 2) o += '/' + d.slice(2, 4);
+    if (d.length > 4) o += '/' + d.slice(4, 8);
+    return o;
+  }
+
   function mascaraCpf(valor) {
     const d = valor.replace(/\D/g, '').slice(0, 11);
     let o = d.slice(0, 3);
@@ -570,15 +578,15 @@
 
 
   // ------------------------------------------------------- Importação em lote
-  const LOTE_COLUNAS = ['cpf', 'nome', 'email'];
+  const LOTE_COLUNAS = ['cpf', 'nome', 'email', 'data_nascimento'];
   const LOTE_ROTULO = { articulador: 'Articuladores', FE: 'Formadores Estaduais (FE)', FM: 'Formadoras Municipais (FM)', cursista: 'Cursistas' };
   const LOTE_AJUDA = {
-    articulador: 'Os articuladores entram no polo escolhido sem municípios; complete depois em Pessoas › Papéis.',
-    FE: 'As FEs ficam vinculadas ao polo escolhido.',
-    FM: 'As FMs entram no polo escolhido sem FE, articulador e município; complete depois em Pessoas › Papéis.',
-    cursista: 'Os cursistas entram no polo escolhido sem FM; complete depois em Pessoas › Papéis.'
+    articulador: 'Articuladores: a data de nascimento é opcional.',
+    FE: 'As FEs ficam vinculadas ao polo escolhido. Data de nascimento obrigatória.',
+    FM: 'As FMs entram no polo escolhido sem FE e município; complete depois em Pessoas › Papéis. Data de nascimento obrigatória.',
+    cursista: 'Os cursistas entram no polo escolhido sem FM; complete depois em Pessoas › Papéis. Data de nascimento obrigatória.'
   };
-  const LOTE_SINONIMOS = { cpf: ['cpf'], nome: ['nome', 'nome completo'], email: ['email', 'e-mail'] };
+  const LOTE_SINONIMOS = { cpf: ['cpf'], nome: ['nome', 'nome completo'], email: ['email', 'e-mail'], data_nascimento: ['data_nascimento', 'data de nascimento', 'nascimento', 'data nascimento'] };
   const LOTE_BLOCO = 200;
   const L_ = { papel: 'FE', macros: [], polos: [], macropolo_id: '', polo_id: '', verificado: null, resultados: [], ocupado: false };
 
@@ -623,7 +631,7 @@
       const i = cab.findIndex(x => nomes.indexOf(x) >= 0);
       if (i >= 0) pos[col] = i;
     });
-    const faltam = esperadas.filter(c => pos[c] === undefined);
+    const faltam = esperadas.filter(c => pos[c] === undefined && (c !== 'data_nascimento' || papel !== 'articulador'));
     if (faltam.length) return { erro: 'Faltam colunas no cabeçalho: ' + faltam.join(', ') + '.' };
     const linhas = t.slice(1).map((r, i) => {
       const o = { linha: i + 2 };
@@ -642,7 +650,7 @@
   function abrirLote() {
     L_.linhas = []; L_.verificado = null; L_.resultados = [];
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Importação em lote', 'Importe um papel por vez, nesta ordem: articuladores, FEs, FMs e cursistas (cada um se refere ao anterior pelo CPF). Pode repetir a importação: quem já existe é ignorado.'),
+      cabecalhoPagina('Importação em lote', 'Escolha o macro-polo, o polo e o papel; a planilha traz CPF, nome, e-mail e data de nascimento. Importe um papel por vez. Pode repetir a importação: quem já existe é ignorado.'),
       h('div', { class: 'cartao', style: 'padding:16px' },
         h('div', { class: 'barra' },
           h('label', {}, 'Macro-polo ', h('select', { id: 'lote-macro', onchange: e => { L_.macropolo_id = e.target.value; L_.polo_id = ''; desenharPolosLote(); limparLote(); } })),
@@ -819,8 +827,10 @@
     const partes = [];
     if (v.papel === 'articulador') partes.push('Municípios: ' + (v.municipios.map(m => m.nome).join(', ') || '—'));
     if (v.papel === 'FE') partes.push('Polo: ' + (v.polo ? `${v.polo.nome} (${v.polo.macropolo_nome})` : '—'));
-    if (v.papel === 'FM') partes.push('FE: ' + (v.fe ? v.fe.nome : '—'), 'Articulador: ' + (v.articulador ? v.articulador.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'));
-    if (v.papel === 'cursista') partes.push('FM: ' + (v.fm ? v.fm.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'), 'Articulador: ' + (v.articulador ? v.articulador.nome : '—'));
+    if (v.papel === 'FM') partes.push('FE: ' + (v.fe ? v.fe.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'));
+    if (v.papel === 'cursista') partes.push('FM: ' + (v.fm ? v.fm.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'));
+    if (v.polo && v.papel !== 'FE') partes.push('Polo: ' + v.polo.nome);
+    if (v.incompleto) partes.push('INCOMPLETO');
     return partes.join(' · ');
   }
 
@@ -924,29 +934,28 @@
           campos.coletar = () => ({ polo_id: selPolo.value });
         } else if (papel === 'FM') {
           const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: editando ? atual.fe : null, erro: errCampo('fe_vinculo_id') });
-          const selMun = h('select', { id: 'p-municipio', onchange: () => limparErro('municipio_id') }, h('option', { value: '' }, 'Escolha antes o articulador'));
-          const atualizarMunicipios = (art, manter) => {
-            const ops = art ? art.municipios : [];
-            selMun.replaceChildren(h('option', { value: '' }, art ? 'Selecione o município…' : 'Escolha antes o articulador'),
-              ...ops.map(m => h('option', { value: m.id }, m.nome)));
-            if (manter && ops.some(m => m.id === manter)) selMun.value = manter;
+          let munEsc = editando && atual.municipio ? { id: atual.municipio.id, nome: atual.municipio.nome } : null;
+          const areaMun = h('div', { id: 'sel-municipio_id' });
+          const desenharMun = () => {
+            if (munEsc) {
+              areaMun.replaceChildren(h('div', { class: 'escolhido', 'data-id': munEsc.id }, h('span', {}, munEsc.nome),
+                h('button', { class: 'btn mini', type: 'button', onclick: () => { munEsc = null; desenharMun(); } }, 'Trocar')));
+            } else {
+              areaMun.replaceChildren(seletorBusca({
+                id: 'municipio_id', placeholder: 'Buscar município…',
+                buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens
+                  .map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') })),
+                aoEscolher: o => { munEsc = { id: o.id, nome: o.nome }; limparErro('municipio_id'); desenharMun(); }
+              }).el);
+            }
           };
-          const sArt = seletorVinculo({ id: 'articulador_vinculo_id', rotulo: 'Articulador da FM', papel: 'articulador',
-            inicial: editando ? atual.articulador : null, erro: errCampo('articulador_vinculo_id'),
-            aoMudar: v => atualizarMunicipios(v, null) });
-          if (editando && atual.articulador) {
-            api('vinculos.buscar', { papel: 'articulador', busca: atual.articulador.nome }).then(r => {
-              const art = r.itens.find(x => x.id === atual.articulador.id);
-              if (art) atualizarMunicipios(art, atual.municipio ? atual.municipio.id : null);
-            });
-          }
-          bloco.replaceChildren(sFE.el, sArt.el,
-            h('div', { class: 'campo' }, h('label', { for: 'p-municipio' }, 'Município da FM'), selMun, errCampo('municipio_id')));
-          campos.coletar = () => ({ fe_vinculo_id: sFE.valor(), articulador_vinculo_id: sArt.valor(), municipio_id: selMun.value });
+          desenharMun();
+          bloco.replaceChildren(sFE.el, h('div', { class: 'campo' }, h('label', {}, 'Município da FM'), areaMun, errCampo('municipio_id')));
+          campos.coletar = () => ({ fe_vinculo_id: sFE.valor(), municipio_id: munEsc ? munEsc.id : '' });
         } else if (papel === 'cursista') {
           const sFM = seletorVinculo({ id: 'fm_vinculo_id', rotulo: 'FM da cursista', papel: 'FM', inicial: editando ? atual.fm : null,
-            erro: errCampo('fm_vinculo_id'), extra: v => [v.municipio ? v.municipio.nome : '', v.articulador ? 'art. ' + v.articulador.nome : ''].filter(Boolean).join(' · ') });
-          bloco.replaceChildren(sFM.el, h('div', { class: 'dica' }, 'O município, o articulador e a FE da cursista vêm da FM escolhida.'));
+            erro: errCampo('fm_vinculo_id'), extra: v => [v.municipio ? v.municipio.nome : '', v.fe ? 'FE ' + v.fe.nome : ''].filter(Boolean).join(' · ') });
+          bloco.replaceChildren(sFM.el, h('div', { class: 'dica' }, 'O município e a FE da cursista vêm da FM escolhida.'));
           campos.coletar = () => ({ fm_vinculo_id: sFM.valor() });
         }
       }
@@ -1031,7 +1040,7 @@
       oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
     });
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Use o botão Papéis de cada pessoa para definir se ela é articulador, FE, FM ou cursista.',
+      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Use o botão Papéis de cada pessoa para definir se ela é articulador, FE, FM ou cursista. FE, FM e cursista precisam de data de nascimento.',
         h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => formPessoa(null) }, '+ Nova pessoa')),
       h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
       h('div', { class: 'cartao', id: 'lista' }));
@@ -1042,7 +1051,7 @@
     return carregarLista(P,
       () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, pagina: P.pagina, porPagina: P.porPagina }),
       () => desenharCaixa(P, {
-        colunas: ['Nome', 'CPF', 'E-mail', 'Papéis', 'Situação', 'Última alteração', ''],
+        colunas: ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Situação', 'Última alteração', ''],
         vazio: 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',
         semResultado: 'Nenhuma pessoa encontrada com esses filtros.',
         filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM',
@@ -1051,6 +1060,7 @@
         linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
           h('td', { class: 'nome' }, p.nome),
           h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
+          h('td', { 'data-rotulo': 'Nascimento' }, p.data_nascimento || '—'),
           h('td', { 'data-rotulo': 'E-mail' }, p.email),
           h('td', { 'data-rotulo': 'Papéis', class: 'papeis' }, (p.papeis || []).length ? p.papeis.map(x => h('span', { class: 'papel' }, ROTULO_PAPEL[x] || x)) : h('span', { class: 'dica' }, '—')),
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
@@ -1069,6 +1079,10 @@
     if (!rc.ok) erros.cpf = rc.erros[0];
     if (!rn.ok) erros.nome = rn.erros[0];
     if (!re.ok) erros.email = re.erros[0];
+    if (String(v.data_nascimento || '').trim() !== '') {
+      const rd = Validacao.validarDataNascimento(v.data_nascimento);
+      if (!rd.ok) erros.data_nascimento = rd.erros[0];
+    }
     return erros;
   }
 
@@ -1080,7 +1094,10 @@
         { id: 'cpf', rotulo: 'CPF', valor: editando ? pessoa.cpf : '', mascara: mascaraCpf,
           props: { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14' } },
         { id: 'nome', rotulo: 'Nome completo', valor: editando ? pessoa.nome : '', dica: 'Sem abreviações: use o nome por extenso.' },
-        { id: 'email', rotulo: 'E-mail', valor: editando ? pessoa.email : '', props: { inputmode: 'email' } }
+        { id: 'email', rotulo: 'E-mail', valor: editando ? pessoa.email : '', props: { inputmode: 'email' } },
+        { id: 'data_nascimento', rotulo: 'Data de nascimento', valor: editando ? (pessoa.data_nascimento || '') : '', mascara: mascaraData,
+          dica: 'dd/mm/aaaa. Obrigatória para FE, FM e cursista (conferência do nome na Receita Federal).',
+          props: { inputmode: 'numeric', placeholder: 'dd/mm/aaaa', maxlength: '10' } }
       ],
       validar: validarPessoaLocal,
       enviar: v => api(editando ? 'pessoas.editar' : 'pessoas.criar', editando ? Object.assign({ id: pessoa.id }, v) : v),
