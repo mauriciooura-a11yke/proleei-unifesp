@@ -892,7 +892,7 @@
           ' Reatribuir quem já tem ' + cfg.destinoRotulo + ' (troca a atual)'),
         h('div', { class: 'barra', style: 'margin-top:10px' },
           h('button', { class: 'btn primario', type: 'button', id: 'vinc-verificar', onclick: () => executarAtribuicao(true) }, 'Verificar'),
-          h('button', { class: 'btn primario', type: 'button', id: 'vinc-aplicar', disabled: true, onclick: () => executarAtribuicao(false) }, 'Atribuir'))),
+          h('button', { class: 'btn primario', type: 'button', id: 'vinc-aplicar', onclick: () => executarAtribuicao(false) }, 'Atribuir'))),
       h('div', { id: 'vinc-saida', 'aria-live': 'polite' }));
     carregarVinc();
   }
@@ -900,7 +900,7 @@
   function reiniciarSelecao() { VT_.sel = new Set(); VT_.selTodos = false; resetarVerificacaoVinc(); }
   function resetarVerificacaoVinc() {
     VT_.verificado = null;
-    const b = $('#vinc-aplicar'); if (b) b.disabled = true;
+    const b = $('#vinc-aplicar'); if (b) b.disabled = false;
     const s = $('#vinc-saida'); if (s) s.replaceChildren();
     desenharSelecionados();
   }
@@ -959,15 +959,16 @@
     const n = VT_.selTodos ? (VT_.dados ? VT_.dados.total : 0) : VT_.sel.size;
     if (n === 0) { aviso('Selecione ao menos um registro.', 'erro'); return; }
     if (!VT_.destino) { aviso('Escolha ' + (cfg.destinoRotulo === 'FM' ? 'a FM' : 'a FE') + ' que vai receber.', 'erro'); return; }
+    if (!simular && !VT_.verificado) { await executarAtribuicao(true); if (VT_.verificado) aviso('Confira o resultado abaixo e clique em Atribuir de novo para confirmar.'); return; }
     const dados = { papel: VT_.papel, destino_id: VT_.destino, reatribuir: VT_.reatribuir, simular };
     if (VT_.selTodos) dados.filtro = filtroVinc(); else dados.ids = Array.from(VT_.sel);
     $('#vinc-verificar').disabled = true; $('#vinc-aplicar').disabled = true;
     try {
       const r = await api('vinculacoes.atribuir', dados);
       desenharResultadoVinc($('#vinc-saida'), r, simular, r.truncado ? 'Mostrando só os primeiros 1000 registros no detalhe.' : null);
-      if (simular) { VT_.verificado = true; $('#vinc-aplicar').disabled = r.resumo.alterados === 0; }
-      else { aviso(r.resumo.alterados + ' vínculo(s) atribuído(s).'); reiniciarSelecao(); await carregarVinc(); desenharResultadoVinc($('#vinc-saida'), r, false); }
-    } catch (e) { aviso(e.erro || e.message || 'Falha ao atribuir.', 'erro'); }
+      if (simular) { VT_.verificado = r.resumo.alterados > 0 ? true : null; $('#vinc-aplicar').disabled = false; }
+      else { aviso(r.resumo.alterados + ' vínculo(s) atribuído(s).'); $('#vinc-aplicar').disabled = false; reiniciarSelecao(); await carregarVinc(); desenharResultadoVinc($('#vinc-saida'), r, false); }
+    } catch (e) { aviso(e.erro || e.message || 'Falha ao atribuir.', 'erro'); $('#vinc-aplicar').disabled = false; }
     $('#vinc-verificar').disabled = false;
   }
 
@@ -976,7 +977,7 @@
     const S = VT_.sub;
     const quem = S.papel === 'FM' ? 'FM' : 'FE';
     const dep = S.papel === 'FM' ? 'cursistas' : 'FMs';
-    const reset = () => { S.verificado = null; const b = $('#sub-aplicar'); if (b) b.disabled = true; const o = $('#sub-saida'); if (o) o.replaceChildren(); };
+    const reset = () => { S.verificado = null; const b = $('#sub-aplicar'); if (b) b.disabled = false; const o = $('#sub-saida'); if (o) o.replaceChildren(); };
     const sOrigem = seletorDeVinculo({ id: 'so', papel: S.papel, rotulo: quem + ' que está saindo', aoMudar: id => { S.origem = id; reset(); } });
     const sDestino = seletorDeVinculo({ id: 'sd', papel: S.papel, rotulo: quem + ' que vai assumir', aoMudar: id => { S.destino = id; reset(); } });
     $('#vinc-painel').replaceChildren(h('div', { class: 'cartao', style: 'padding:16px' },
@@ -989,28 +990,29 @@
         ' Inativar o papel de ' + quem + ' de quem está saindo (a pessoa continua cadastrada)'),
       h('div', { class: 'barra', style: 'margin-top:10px' },
         h('button', { class: 'btn primario', type: 'button', id: 'sub-verificar', onclick: () => executarSubstituicao(true) }, 'Verificar'),
-        h('button', { class: 'btn primario', type: 'button', id: 'sub-aplicar', disabled: true, onclick: () => executarSubstituicao(false) }, 'Trocar'))),
+        h('button', { class: 'btn primario', type: 'button', id: 'sub-aplicar', onclick: () => executarSubstituicao(false) }, 'Trocar'))),
       h('div', { id: 'sub-saida', 'aria-live': 'polite' }));
   }
 
   async function executarSubstituicao(simular) {
     const S = VT_.sub;
     if (!S.origem || !S.destino) { aviso('Escolha quem está saindo e quem vai assumir.', 'erro'); return; }
+    if (!simular && !S.verificado) { await executarSubstituicao(true); if (S.verificado) aviso('Confira o resultado abaixo e clique em Trocar de novo para confirmar.'); return; }
     $('#sub-verificar').disabled = true; $('#sub-aplicar').disabled = true;
     try {
       const r = await api('vinculacoes.substituir', { papel: S.papel, origem_id: S.origem, destino_id: S.destino, inativar_origem: S.inativar, simular });
       const msg = r.dependentes === 0 ? 'Não há ' + (S.papel === 'FM' ? 'cursistas' : 'FMs') + ' ativos para mover.' : null;
       desenharResultadoVinc($('#sub-saida'), r, simular, msg || (r.origem_inativada ? 'O papel de quem saiu foi inativado.' : null));
-      if (simular) $('#sub-aplicar').disabled = r.resumo.com_erro > 0 || (r.dependentes === 0 && !S.inativar);
-      else aviso('Troca concluída: ' + r.resumo.alterados + ' vínculo(s) movido(s).');
+      if (simular) S.verificado = r.resumo.com_erro === 0 && !(r.dependentes === 0 && !S.inativar) ? true : null;
+      else { aviso('Troca concluída: ' + r.resumo.alterados + ' vínculo(s) movido(s).'); S.verificado = null; }
     } catch (e) { aviso(e.erro || e.message || 'Falha na troca.', 'erro'); }
-    $('#sub-verificar').disabled = false;
+    $('#sub-verificar').disabled = false; $('#sub-aplicar').disabled = false;
   }
 
   // ---- Aba Planilha
   function desenharPlanilhaVinc() {
     const P_ = VT_.plan, cfg = VINC_PAPEIS[P_.papel];
-    const limpar = () => { P_.verificado = null; const b = $('#plan-aplicar'); if (b) b.disabled = true; const o = $('#plan-saida'); if (o) o.replaceChildren(); };
+    const limpar = () => { P_.verificado = null; const b = $('#plan-aplicar'); if (b) b.disabled = false; const o = $('#plan-saida'); if (o) o.replaceChildren(); };
     $('#vinc-painel').replaceChildren(h('div', { class: 'cartao', style: 'padding:16px' },
       h('div', { class: 'barra' },
         h('label', {}, 'Tipo ', h('select', { id: 'plan-papel', onchange: e => { P_.papel = e.target.value; desenharPlanilhaVinc(); } },
@@ -1025,7 +1027,7 @@
         ' Reatribuir quem já tem ' + cfg.destinoRotulo + ' (troca a atual)'),
       h('div', { class: 'barra', style: 'margin-top:10px' },
         h('button', { class: 'btn primario', type: 'button', id: 'plan-verificar', onclick: () => executarPlanilhaVinc(true) }, 'Verificar'),
-        h('button', { class: 'btn primario', type: 'button', id: 'plan-aplicar', disabled: true, onclick: () => executarPlanilhaVinc(false) }, 'Aplicar'))),
+        h('button', { class: 'btn primario', type: 'button', id: 'plan-aplicar', onclick: () => executarPlanilhaVinc(false) }, 'Aplicar'))),
       h('div', { id: 'plan-saida', 'aria-live': 'polite' }));
   }
 
@@ -1044,6 +1046,7 @@
     if (P_.ocupado) return;
     const p = montarLinhasVinc($('#plan-texto').value, P_.papel);
     if (p.erro) { aviso(p.erro, 'erro'); return; }
+    if (!simular && !P_.verificado) { await executarPlanilhaVinc(true); if (P_.verificado) aviso('Confira o resultado abaixo e clique em Aplicar de novo para confirmar.'); return; }
     P_.ocupado = true; $('#plan-verificar').disabled = true; $('#plan-aplicar').disabled = true;
     const acum = { resumo: { recebidas: 0, alterados: 0, ja_estavam: 0, ja_atribuidos: 0, com_erro: 0, com_aviso: 0 }, linhas: [] };
     try {
@@ -1054,11 +1057,11 @@
         r.linhas.forEach(x => acum.linhas.push(x));
       }
     } catch (e) { aviso(e.erro || e.message || 'Falha na planilha.', 'erro'); }
-    P_.ocupado = false; $('#plan-verificar').disabled = false;
+    P_.ocupado = false; $('#plan-verificar').disabled = false; $('#plan-aplicar').disabled = false;
     if (acum.linhas.length) {
       desenharResultadoVinc($('#plan-saida'), acum, simular);
-      if (simular) $('#plan-aplicar').disabled = acum.resumo.alterados === 0;
-      else aviso(acum.resumo.alterados + ' vínculo(s) atribuído(s).');
+      if (simular) P_.verificado = acum.resumo.alterados > 0 ? true : null;
+      else { aviso(acum.resumo.alterados + ' vínculo(s) atribuído(s).'); P_.verificado = null; }
     }
   }
 
@@ -1154,33 +1157,89 @@
           h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Fechar'))));
         return;
       }
+      await carregarLocais();
       desenharLista();
     }
 
-    function desenharLista(msgErro) {
-      const tem = vinculos.map(v => v.papel);
-      const faltam = ORDEM_PAPEIS.filter(p => !tem.includes(p));
+    let locais = null;                       // { macros, polos } carregados uma vez
+    async function carregarLocais() {
+      if (locais) return;
+      try {
+        const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
+        locais = { macros: m.itens, polos: p.itens };
+      } catch (e) { locais = { macros: [], polos: [] }; }
+    }
+
+    function desenharLista(msgErro, marcados) {
+      const porPapel = {};
+      vinculos.forEach(v => { porPapel[v.papel] = v; });
+      const atuais = vinculos.filter(v => v.ativo !== 'NAO').map(v => v.papel);
+      const sel = new Set(marcados || atuais);
       const erro = h('div', { class: 'erro-geral', role: 'alert' }, msgErro || '');
-      const itens = vinculos.length === 0
-        ? [h('p', { class: 'dica', id: 'papeis-vazio' }, 'Esta pessoa ainda não tem nenhum papel.')]
-        : vinculos.map(v => h('div', { class: 'item-papel' + (v.ativo === 'NAO' ? ' inativo' : ''), 'data-papel': v.papel },
-            h('div', { class: 'info' }, h('span', { class: 'papel' + (v.ativo === 'NAO' ? ' inativo' : '') }, ROTULO_PAPEL[v.papel]),
-              v.ativo === 'NAO' ? h('span', { class: 'dica' }, ' inativo') : null,
-              h('div', { class: 'detalhe' }, detalheVinculo(v))),
-            h('div', { class: 'acoes-papel' },
-              h('button', { class: 'btn mini', type: 'button', onclick: () => desenharForm(v) }, 'Editar'),
-              v.ativo === 'NAO'
-                ? h('button', { class: 'btn mini', type: 'button', onclick: () => mudarAtivo(v, 'SIM') }, 'Reativar')
-                : h('button', { class: 'btn mini', type: 'button', onclick: () => mudarAtivo(v, 'NAO') }, 'Inativar'))));
+      const inativaPessoa = pessoa.ativo === 'NAO';
+
+      // polo para os papéis novos: começa pelo polo de um vínculo existente
+      const comPolo = vinculos.filter(v => v.polo)[0];
+      const poloInicial = comPolo ? comPolo.polo : null;
+      const selMacro = h('select', { id: 'pp-macro', 'aria-label': 'Macro-polo' }), selPolo = h('select', { id: 'pp-polo', 'aria-label': 'Polo' });
+      const preencherPolos = () => {
+        const lista = (locais ? locais.polos : []).filter(p => p.macropolo_id === selMacro.value);
+        selPolo.replaceChildren(h('option', { value: '' }, selMacro.value ? 'Escolha o polo…' : 'Escolha o macro-polo antes'),
+          ...lista.map(p => h('option', { value: p.id }, p.nome)));
+      };
+      selMacro.replaceChildren(h('option', { value: '' }, 'Escolha o macro-polo…'), ...(locais ? locais.macros : []).map(m => h('option', { value: m.id }, m.nome)));
+      selMacro.addEventListener('change', preencherPolos);
+      if (poloInicial && locais) {
+        const po = locais.polos.filter(p => p.id === poloInicial.id)[0];
+        if (po) { selMacro.value = po.macropolo_id; preencherPolos(); selPolo.value = po.id; }
+      }
+      if (!selPolo.options.length) preencherPolos();
+      const blocoPolo = h('div', { class: 'campo', id: 'pp-bloco-polo' },
+        h('label', {}, 'Polo dos papéis novos'), h('div', { class: 'barra', style: 'margin:0' }, selMacro, selPolo),
+        h('div', { class: 'dica' }, 'Usado só para papéis que a pessoa ainda não tinha.'));
+
+      const linhas = ORDEM_PAPEIS.map(papel => {
+        const v = porPapel[papel];
+        const cx = h('input', { type: 'checkbox', id: 'cx-papel-' + papel, value: papel, checked: sel.has(papel), disabled: inativaPessoa,
+          onchange: e => { if (e.target.checked) sel.add(papel); else sel.delete(papel); } });
+        return h('div', { class: 'item-papel' + (v && v.ativo === 'NAO' ? ' inativo' : ''), 'data-papel': papel },
+          h('label', { class: 'info', style: 'display:flex;gap:10px;align-items:flex-start;cursor:pointer;flex:1' }, cx,
+            h('span', {}, h('span', { class: 'papel' + (v && v.ativo === 'NAO' ? ' inativo' : '') }, ROTULO_PAPEL[papel]),
+              v && v.ativo === 'NAO' ? h('span', { class: 'dica' }, ' inativo') : null,
+              v ? h('div', { class: 'detalhe' }, detalheVinculo(v)) : h('div', { class: 'detalhe dica' }, 'Sem este papel'))),
+          v && v.ativo !== 'NAO' ? h('div', { class: 'acoes-papel' }, h('button', { class: 'btn mini', type: 'button', onclick: () => desenharForm(v) }, 'Editar')) : null);
+      });
+
+      const faltam = ORDEM_PAPEIS.filter(p => !atuais.includes(p) && !porPapel[p]);
+      const salvar = h('button', { class: 'btn primario', type: 'button', id: 'btn-salvar-papeis', disabled: inativaPessoa }, 'Salvar papéis');
+      salvar.addEventListener('click', async () => {
+        erro.textContent = '';
+        const quer = ORDEM_PAPEIS.filter(p => sel.has(p));
+        const mudou = ORDEM_PAPEIS.some(p => sel.has(p) !== atuais.includes(p));
+        if (!mudou) { erro.textContent = 'Nenhuma alteração: marque ou desmarque papéis antes de salvar.'; return; }
+        salvar.disabled = true; salvar.textContent = 'Salvando…';
+        try {
+          const r = await api('vinculos.definirPapeis', { pessoa_id: pessoa.id, papeis: quer, polo_id: selPolo.value });
+          aviso('Papéis atualizados: ' + (r.papeis.map(x => ROTULO_PAPEL[x]).join(', ') || 'nenhum') + '.');
+          await recarregar();
+        } catch (e) {
+          if (e.codigo !== 'TOKEN') { erro.textContent = e.erro || e.message || 'Não foi possível salvar.'; }
+          salvar.disabled = false; salvar.textContent = 'Salvar papéis';
+        }
+      });
+
       dlg.replaceChildren(h('div', { class: 'conteudo' },
         h('h2', { id: 'dlg-papeis-titulo' }, 'Papéis de ' + pessoa.nome),
         h('div', { class: 'dica', style: 'margin-bottom:12px' }, pessoa.cpf),
-        pessoa.ativo === 'NAO' ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar novos papéis.') : null,
-        erro, itens,
+        inativaPessoa ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar novos papéis.') : null,
+        h('p', { class: 'dica' }, 'Marque os papéis que a pessoa tem neste ciclo. Desmarcar inativa o papel (nada é apagado). FE/FM/cursista novos entram "incompletos": complete em Vinculações.'),
+        vinculos.length === 0 ? h('p', { class: 'dica', id: 'papeis-vazio' }, 'Esta pessoa ainda não tem nenhum papel.') : null,
+        erro, ...linhas, blocoPolo,
         h('div', { class: 'rodape-janela' },
           h('button', { class: 'btn', type: 'button', id: 'btn-fechar-papeis', onclick: fechar }, 'Fechar'),
-          h('button', { class: 'btn primario', type: 'button', id: 'btn-add-papel', disabled: faltam.length === 0 || pessoa.ativo === 'NAO',
-            onclick: () => desenharForm(null, faltam) }, '+ Adicionar papel'))));
+          h('button', { class: 'btn', type: 'button', id: 'btn-add-papel', disabled: faltam.length === 0 || inativaPessoa,
+            title: 'Dar um papel já informando FE, município ou municípios', onclick: () => desenharForm(null, faltam) }, '+ Papel com detalhes'),
+          salvar)));
     }
 
     async function mudarAtivo(v, ativo) {
@@ -1289,7 +1348,7 @@
         h('div', { class: 'campo' }, h('label', { for: 'p-papel' }, 'Papel'), selPapel),
         bloco, erroGeral,
         h('div', { class: 'rodape-janela' },
-          h('button', { class: 'btn', type: 'button', id: 'btn-voltar-papeis', onclick: desenharLista.bind(null, '') }, 'Voltar'), salvar)));
+          h('button', { class: 'btn', type: 'button', id: 'btn-voltar-papeis', onclick: () => desenharLista('') }, 'Voltar'), salvar)));
     }
 
     /** Caixa de busca com lista de resultados clicáveis. buscar(texto) -> [{id, rotulo}] */
@@ -1336,7 +1395,7 @@
   }
 
   // -------------------------------------------------------------- Pessoas
-  const P = { busca: '', ativo: 'SIM', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+  const P = { busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
 
   function abrirPessoas() {
     const busca = h('input', {
@@ -1348,18 +1407,44 @@
       cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Use o botão Papéis de cada pessoa para definir se ela é articulador, FE, FM ou cursista. FE, FM e cursista precisam de data de nascimento.',
         h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => formPessoa(null) }, '+ Nova pessoa')),
       h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
+      h('div', { class: 'barra', id: 'filtros-pessoas' },
+        h('label', {}, 'Papel ', h('select', { id: 'filtro-papel', onchange: e => { P.papel = e.target.value; P.pagina = 1; carregarPessoas(); } },
+          ...[['', 'Todos'], ['articulador', 'Articulador'], ['FE', 'FE'], ['FM', 'FM'], ['cursista', 'Cursista'], ['sem_papel', 'Sem papel']]
+            .map(([v, t]) => h('option', { value: v, selected: P.papel === v }, t)))),
+        h('label', {}, 'Macro-polo ', h('select', { id: 'filtro-macro', onchange: e => { P.macropolo_id = e.target.value; P.polo_id = ''; P.pagina = 1; desenharFiltroPolo(); carregarPessoas(); } },
+          h('option', { value: '' }, 'Todos'))),
+        h('label', {}, 'Polo ', h('select', { id: 'filtro-polo', onchange: e => { P.polo_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
+          h('option', { value: '' }, 'Todos'))),
+        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = ''; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; abrirPessoas(); } }, 'Limpar filtros')),
       h('div', { class: 'cartao', id: 'lista' }));
+    desenharFiltroMacro();
     carregarPessoas();
+    if (!P.macros.length) {
+      Promise.all([api('macropolos.listar', {}), api('polos.listar', {})]).then(([m, p]) => { P.macros = m.itens; P.polos = p.itens; desenharFiltroMacro(); }).catch(() => {});
+    }
+  }
+
+  function desenharFiltroMacro() {
+    const sel = $('#filtro-macro'); if (!sel) return;
+    sel.replaceChildren(h('option', { value: '' }, 'Todos'), ...P.macros.map(m => h('option', { value: m.id }, m.nome)));
+    sel.value = P.macropolo_id;
+    desenharFiltroPolo();
+  }
+  function desenharFiltroPolo() {
+    const sel = $('#filtro-polo'); if (!sel) return;
+    const lista = P.polos.filter(p => !P.macropolo_id || p.macropolo_id === P.macropolo_id);
+    sel.replaceChildren(h('option', { value: '' }, 'Todos'), ...lista.map(p => h('option', { value: p.id }, p.nome)));
+    sel.value = P.polo_id;
   }
 
   function carregarPessoas() {
     return carregarLista(P,
-      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, pagina: P.pagina, porPagina: P.porPagina }),
+      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pagina: P.pagina, porPagina: P.porPagina }),
       () => desenharCaixa(P, {
-        colunas: ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Situação', 'Última alteração', ''],
+        colunas: ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Macro-polo', 'Polo', 'Situação', 'Última alteração', ''],
         vazio: 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',
         semResultado: 'Nenhuma pessoa encontrada com esses filtros.',
-        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM',
+        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== '' || P.macropolo_id !== '' || P.polo_id !== '',
         recarregar: carregarPessoas, paginado: true,
         irPara: n => { P.pagina = n; carregarPessoas(); },
         linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
@@ -1368,6 +1453,8 @@
           h('td', { 'data-rotulo': 'Nascimento' }, p.data_nascimento || '—'),
           h('td', { 'data-rotulo': 'E-mail' }, p.email),
           h('td', { 'data-rotulo': 'Papéis', class: 'papeis' }, (p.papeis || []).length ? p.papeis.map(x => h('span', { class: 'papel' }, ROTULO_PAPEL[x] || x)) : h('span', { class: 'dica' }, '—')),
+          h('td', { 'data-rotulo': 'Macro-polo' }, (p.macropolos || []).join(', ') || '—'),
+          h('td', { 'data-rotulo': 'Polo' }, (p.polos || []).join(', ') || '—'),
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
           celulaAlteracao(p),
           h('td', { class: 'acoes' },
