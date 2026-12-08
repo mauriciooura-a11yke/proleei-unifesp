@@ -75,6 +75,7 @@
   .barra select { padding: 9px 12px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
   .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
   .rolagem { overflow-x: auto; }
+  .txt-erro { color: var(--erro); }
   table { width: 100%; border-collapse: collapse; min-width: 720px; }
   th { text-align: left; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--suave);
        background: #fafbfc; padding: 10px 14px; border-bottom: 1px solid var(--borda); white-space: nowrap; }
@@ -326,10 +327,10 @@
     { id: 'pessoas', rotulo: 'Pessoas' },
     { id: 'locais', rotulo: 'Polos e municípios' },
     { rotulo: 'Turmas', breve: true },
-    { rotulo: 'Importação em lote', breve: true },
+    { id: 'lote', rotulo: 'Importação em lote' },
     { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais(), acessos: () => abrirAcessos() };
+  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote() };
 
   function desenharMenu(atual) {
     $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
@@ -566,6 +567,175 @@
 
   // -------------------------------------------------------------- Acessos (somente administrador)
   const A_ = { ativo: 'SIM', dados: null, carregando: false, erro: null, seq: 0 };
+
+
+  // ------------------------------------------------------- Importação em lote
+  const LOTE_COLUNAS = {
+    articulador: ['cpf', 'nome', 'email', 'municipios', 'uf'],
+    FE: ['cpf', 'nome', 'email', 'polo', 'macropolo'],
+    FM: ['cpf', 'nome', 'email', 'cpf_fe', 'cpf_articulador', 'municipio', 'uf'],
+    cursista: ['cpf', 'nome', 'email', 'cpf_fm']
+  };
+  const LOTE_ROTULO = { articulador: 'Articuladores', FE: 'Formadores Estaduais (FE)', FM: 'Formadoras Municipais (FM)', cursista: 'Cursistas' };
+  const LOTE_AJUDA = {
+    articulador: 'municipios: vários separados por | (ex.: Guarulhos|Arujá). uf é opcional (padrão SP).',
+    FE: 'polo: nome do polo já cadastrado. macropolo só é preciso se o nome do polo se repetir.',
+    FM: 'cpf_fe e cpf_articulador: CPFs já importados. municipio deve ser um dos municípios do articulador.',
+    cursista: 'cpf_fm: CPF da FM já importada. Município, articulador e FE vêm da FM.'
+  };
+  const LOTE_SINONIMOS = { municipios: ['municipios', 'municipio'], municipio: ['municipio', 'municipios'], macropolo: ['macropolo', 'macro-polo', 'macro polo'],
+    email: ['email', 'e-mail'], cpf_fe: ['cpf_fe', 'cpf fe', 'cpf_da_fe'], cpf_fm: ['cpf_fm', 'cpf fm', 'cpf_da_fm'],
+    cpf_articulador: ['cpf_articulador', 'cpf articulador', 'cpf_do_articulador'] };
+  const LOTE_BLOCO = 200;
+  const L_ = { papel: 'FE', linhas: [], verificado: null, resultados: [], ocupado: false };
+
+  const semAcento = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+
+  function lerTabelaTexto(texto) {
+    texto = String(texto || '').replace(/^﻿/, '');
+    const primeira = texto.split(/\r?\n/).find(l => l.trim() !== '') || '';
+    const cont = c => primeira.split(c).length - 1;
+    const sep = cont('\t') > 0 ? '\t' : (cont(';') >= cont(',') ? ';' : ',');
+    const linhas = [];
+    let campo = '', reg = [], aspas = false;
+    for (let i = 0; i < texto.length; i++) {
+      const c = texto[i];
+      if (aspas) {
+        if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
+        else if (c === '"') aspas = false;
+        else campo += c;
+      } else if (c === '"') aspas = true;
+      else if (c === sep) { reg.push(campo); campo = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && texto[i + 1] === '\n') i++;
+        reg.push(campo); campo = '';
+        if (reg.some(x => x.trim() !== '')) linhas.push(reg);
+        reg = [];
+      } else campo += c;
+    }
+    reg.push(campo);
+    if (reg.some(x => x.trim() !== '')) linhas.push(reg);
+    return linhas;
+  }
+
+  /** Converte o texto em linhas {linha, cpf, nome, ...}; devolve {linhas} ou {erro}. */
+  function montarLinhasLote(texto, papel) {
+    const t = lerTabelaTexto(texto);
+    if (t.length < 2) return { erro: 'Cole o cabeçalho e ao menos uma linha de dados.' };
+    const cab = t[0].map(semAcento);
+    const esperadas = LOTE_COLUNAS[papel];
+    const pos = {};
+    esperadas.forEach(col => {
+      const nomes = (LOTE_SINONIMOS[col] || [col]).map(semAcento);
+      const i = cab.findIndex(x => nomes.indexOf(x) >= 0);
+      if (i >= 0) pos[col] = i;
+    });
+    const obrig = esperadas.filter(c => c !== 'uf' && c !== 'macropolo');
+    const faltam = obrig.filter(c => pos[c] === undefined);
+    if (faltam.length) return { erro: 'Faltam colunas no cabeçalho: ' + faltam.join(', ') + '.' };
+    const linhas = t.slice(1).map((r, i) => {
+      const o = { linha: i + 2 };
+      Object.keys(pos).forEach(c => { o[c] = (r[pos[c]] || '').trim(); });
+      return o;
+    });
+    return { linhas };
+  }
+
+  function baixarArquivo(nome, texto) {
+    const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + texto], { type: 'text/csv;charset=utf-8' })), download: nome });
+    document.body.append(a); a.click(); a.remove();
+  }
+  const csvCampo = v => /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+
+  function abrirLote() {
+    L_.linhas = []; L_.verificado = null; L_.resultados = [];
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Importação em lote', 'Importe um papel por vez, nesta ordem: articuladores, FEs, FMs e cursistas (cada um se refere ao anterior pelo CPF). Pode repetir a importação: quem já existe é ignorado.'),
+      h('div', { class: 'cartao', style: 'padding:16px' },
+        h('div', { class: 'barra' },
+          h('label', {}, 'Papel ', h('select', { id: 'lote-papel', onchange: e => { L_.papel = e.target.value; abrirLote.ajuda(); limparLote(); } },
+            ...Object.keys(LOTE_ROTULO).map(k => h('option', { value: k, selected: k === L_.papel }, LOTE_ROTULO[k])))),
+          h('button', { class: 'btn', type: 'button', id: 'lote-modelo', onclick: () => baixarArquivo('modelo-' + L_.papel + '.csv', LOTE_COLUNAS[L_.papel].join(';') + '\n') }, 'Baixar modelo (CSV)'),
+          h('label', { class: 'btn' }, 'Abrir arquivo…', h('input', { type: 'file', id: 'lote-arquivo', accept: '.csv,.tsv,.txt', style: 'display:none',
+            onchange: async e => { const f = e.target.files[0]; if (f) { $('#lote-texto').value = await f.text(); limparLote(); } e.target.value = ''; } }))),
+        h('p', { class: 'dica', id: 'lote-ajuda' }),
+        h('textarea', { id: 'lote-texto', rows: 8, style: 'width:100%;font-family:monospace;padding:8px;border:1px solid var(--borda);border-radius:8px',
+          placeholder: 'Cole aqui as linhas copiadas da planilha (com o cabeçalho) ou abra um arquivo CSV.', oninput: () => limparLote() }),
+        h('div', { class: 'barra', style: 'margin-top:10px' },
+          h('button', { class: 'btn primario', type: 'button', id: 'lote-verificar', onclick: () => executarLote(true) }, 'Verificar'),
+          h('button', { class: 'btn primario', type: 'button', id: 'lote-importar', disabled: true, onclick: () => executarLote(false) }, 'Importar'))),
+      h('div', { id: 'lote-saida', 'aria-live': 'polite' }));
+    abrirLote.ajuda();
+  }
+  abrirLote.ajuda = () => {
+    $('#lote-ajuda').textContent = 'Colunas: ' + LOTE_COLUNAS[L_.papel].join(', ') + '. ' + LOTE_AJUDA[L_.papel];
+  };
+
+  function limparLote() {
+    L_.verificado = null; L_.resultados = [];
+    $('#lote-importar').disabled = true;
+    $('#lote-saida').replaceChildren();
+  }
+
+  async function executarLote(simular) {
+    if (L_.ocupado) return;
+    const p = montarLinhasLote($('#lote-texto').value, L_.papel);
+    if (p.erro) { aviso(p.erro, 'erro'); return; }
+    L_.ocupado = true;
+    $('#lote-verificar').disabled = true; $('#lote-importar').disabled = true;
+    const saida = $('#lote-saida');
+    const total = p.linhas.length;
+    const acumulado = [];
+    const resumo = { pessoas_novas: 0, vinculos_novos: 0, ja_existiam: 0, com_erro: 0, com_aviso: 0 };
+    try {
+      for (let i = 0; i < total; i += LOTE_BLOCO) {
+        saida.replaceChildren(h('p', { class: 'dica', id: 'lote-progresso' }, (simular ? 'Verificando ' : 'Importando ') + Math.min(i + LOTE_BLOCO, total) + ' de ' + total + '…'));
+        const r = await api('importacao.processar', { papel: L_.papel, linhas: p.linhas.slice(i, i + LOTE_BLOCO), simular });
+        Object.keys(resumo).forEach(k => { resumo[k] += r.resumo[k]; });
+        r.linhas.forEach(x => acumulado.push(x));
+      }
+    } catch (e) {
+      aviso(e.message || 'Falha na importação.', 'erro');
+      if (acumulado.length) desenharResultadoLote(acumulado, resumo, simular, total);
+      L_.ocupado = false; $('#lote-verificar').disabled = false;
+      return;
+    }
+    L_.ocupado = false;
+    $('#lote-verificar').disabled = false;
+    L_.resultados = acumulado;
+    desenharResultadoLote(acumulado, resumo, simular, total);
+    if (simular) {
+      L_.verificado = $('#lote-texto').value;
+      $('#lote-importar').disabled = resumo.vinculos_novos === 0;
+    } else {
+      aviso('Importação concluída: ' + resumo.vinculos_novos + ' novos vínculos, ' + resumo.pessoas_novas + ' pessoas novas.');
+    }
+  }
+
+  function desenharResultadoLote(res, resumo, simular, total) {
+    const rotulo = { novo: 'Novo', ja_existe: 'Já existe', erro: 'Erro' };
+    const problemas = res.filter(x => x.status === 'erro' || x.avisos.length);
+    $('#lote-saida').replaceChildren(
+      h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px', id: 'lote-resumo' },
+        h('h2', { style: 'margin:0 0 8px;font-size:1.05rem' }, simular ? 'Resultado da verificação (nada foi gravado)' : 'Resultado da importação'),
+        h('p', {}, total + ' linhas: ',
+          h('strong', {}, resumo.vinculos_novos + (simular ? ' a criar' : ' criados')), ' · ',
+          resumo.pessoas_novas + ' pessoas novas · ', resumo.ja_existiam + ' já existiam · ',
+          h('strong', { class: resumo.com_erro ? 'txt-erro' : '' }, resumo.com_erro + ' com erro'), ' · ', resumo.com_aviso + ' com aviso'),
+        problemas.length
+          ? h('button', { class: 'btn mini', type: 'button', id: 'lote-relatorio', onclick: () => baixarArquivo('relatorio-' + L_.papel + '.csv',
+              'linha;situacao;mensagens\n' + problemas.map(x => [x.linha, rotulo[x.status], x.erros.concat(x.avisos).join(' | ')].map(csvCampo).join(';')).join('\n') + '\n') }, 'Baixar relatório de erros e avisos (CSV)')
+          : null,
+        problemas.length
+          ? h('div', { class: 'rolagem' }, h('table', { id: 'lote-tabela' },
+              h('thead', {}, h('tr', {}, h('th', {}, 'Linha'), h('th', {}, 'Situação'), h('th', {}, 'Mensagens'))),
+              h('tbody', {}, ...problemas.slice(0, 500).map(x => h('tr', { class: x.status === 'erro' ? 'inativo' : '' },
+                h('td', { class: 'nome', 'data-rotulo': 'Linha' }, String(x.linha)),
+                h('td', { 'data-rotulo': 'Situação' }, rotulo[x.status]),
+                h('td', { 'data-rotulo': 'Mensagens' }, x.erros.concat(x.avisos).join(' · ')))))))
+          : null,
+        problemas.length > 500 ? h('p', { class: 'dica' }, 'Mostrando 500 de ' + problemas.length + '. Baixe o relatório para ver todas.') : null));
+  }
 
   function abrirAcessos() {
     $('#conteudo').replaceChildren(
