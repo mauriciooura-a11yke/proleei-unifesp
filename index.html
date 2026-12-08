@@ -325,15 +325,14 @@
   const ITENS_MENU = [
     { id: 'pessoas', rotulo: 'Pessoas' },
     { id: 'locais', rotulo: 'Polos e municípios' },
-    { rotulo: 'Vínculos', breve: true },
     { rotulo: 'Turmas', breve: true },
     { rotulo: 'Importação em lote', breve: true },
-    { rotulo: 'Acessos', breve: true }
+    { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais() };
+  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais(), acessos: () => abrirAcessos() };
 
   function desenharMenu(atual) {
-    $('#menu').replaceChildren(...ITENS_MENU.map(it => it.breve
+    $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
       ? h('button', { type: 'button', 'aria-disabled': 'true', title: 'Em breve' }, it.rotulo, h('span', { class: 'breve' }, 'em breve'))
       : h('button', { type: 'button', 'aria-current': atual === it.id ? 'page' : null, onclick: () => abrirTela(it.id) }, it.rotulo)));
   }
@@ -564,6 +563,71 @@
           dica: dicaInativar, botao: 'Inativar', executar: () => alterarAtivo(acao, item, 'NAO', aposSucesso) }) }, 'Inativar');
   }
 
+
+  // -------------------------------------------------------------- Acessos (somente administrador)
+  const A_ = { ativo: 'SIM', dados: null, carregando: false, erro: null, seq: 0 };
+
+  function abrirAcessos() {
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Acessos', 'Quem pode entrar no sistema. A pessoa precisa entrar com uma conta Google com o e-mail cadastrado aqui; a mudança vale já na próxima ação dela.',
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-novo-acesso', onclick: () => formAcesso(null) }, '+ Novo acesso')),
+      h('div', { class: 'barra' }, filtroAtivo(A_.ativo, v => { A_.ativo = v; carregarAcessos(); })),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarAcessos();
+  }
+
+  function carregarAcessos() {
+    return carregarLista(A_,
+      () => api('acessos.listar', { ativo: A_.ativo }),
+      () => desenharCaixa(A_, {
+        colunas: ['E-mail Google', 'Perfil', 'Pessoa', 'Situação', 'Última alteração', ''],
+        vazio: 'Nenhum acesso cadastrado.',
+        semResultado: 'Nenhum acesso encontrado com esse filtro.',
+        filtrando: () => A_.ativo !== 'SIM',
+        recarregar: carregarAcessos, paginado: false,
+        linha: a => h('tr', { class: a.ativo === 'NAO' ? 'inativo' : '' },
+          h('td', { class: 'nome' }, a.email_google, a.voce ? h('span', { class: 'dica' }, ' (você)') : null),
+          h('td', { 'data-rotulo': 'Perfil' }, h('span', { class: 'papel perfil-' + a.perfil }, ROTULO_PERFIL[a.perfil] || a.perfil)),
+          h('td', { 'data-rotulo': 'Pessoa' }, a.pessoa_nome || h('span', { class: 'dica' }, '—')),
+          h('td', { 'data-rotulo': 'Situação' }, selo(a.ativo)),
+          celulaAlteracao(a),
+          h('td', { class: 'acoes' }, a.voce ? h('span', { class: 'dica' }, 'Seu acesso') : [
+            h('button', { class: 'btn mini', type: 'button', onclick: () => formAcesso(a) }, 'Editar'),
+            botoesAtivo('acessos.ativo', Object.assign({}, a, { nome: a.email_google }), carregarAcessos,
+              'A pessoa deixa de conseguir entrar. Nada é apagado e você pode reativar o acesso.', true)]))
+      }));
+  }
+
+  function formAcesso(a) {
+    const editando = !!a;
+    abrirFormulario({
+      titulo: editando ? 'Editar acesso' : 'Novo acesso',
+      campos: [
+        { id: 'email_google', rotulo: 'E-mail da conta Google', valor: editando ? a.email_google : '',
+          dica: 'Pode ser @unifesp.br, @gmail.com ou qualquer conta Google.', props: { type: 'email', inputmode: 'email' } },
+        { id: 'perfil', rotulo: 'Perfil', valor: editando ? a.perfil : '', opcoes: [
+          { valor: '', rotulo: 'Selecione o perfil…' },
+          { valor: 'administrador', rotulo: 'Administrador — tudo, inclusive acessos e auditoria' },
+          { valor: 'coordenador', rotulo: 'Coordenador — cadastros, sem gerenciar acessos' },
+          { valor: 'apoio', rotulo: 'Apoio administrativo — cadastros e lote; não inativa polos nem municípios' }] }
+      ],
+      validar: v => {
+        const e = {};
+        const r = Validacao.validarEmail(v.email_google);
+        if (!r.ok) e.email_google = r.erros[0];
+        if (!v.perfil) e.perfil = 'Escolha o perfil.';
+        return e;
+      },
+      enviar: v => api(editando ? 'acessos.editar' : 'acessos.criar',
+        editando ? { id: a.id, email_google: v.email_google, perfil: v.perfil, pessoa_id: a.pessoa_id } : v),
+      aoSalvar: r => {
+        aviso(editando ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Acesso atualizado.') : 'Acesso criado: ' + r.acesso.email_google + '.');
+        carregarAcessos();
+      },
+      meta: editando ? `Última alteração: ${fmtData(a.alterado_em)} por ${a.alterado_por || '—'}` : null,
+      foco: editando ? 'perfil' : 'email_google'
+    });
+  }
 
   // -------------------------------------------------------------- Papéis (vínculos) da pessoa
   const ROTULO_PAPEL = { articulador: 'Articulador', FE: 'FE', FM: 'FM', cursista: 'Cursista' };
