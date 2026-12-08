@@ -570,24 +570,17 @@
 
 
   // ------------------------------------------------------- Importação em lote
-  const LOTE_COLUNAS = {
-    articulador: ['cpf', 'nome', 'email', 'municipios', 'uf'],
-    FE: ['cpf', 'nome', 'email', 'polo', 'macropolo'],
-    FM: ['cpf', 'nome', 'email', 'cpf_fe', 'cpf_articulador', 'municipio', 'uf'],
-    cursista: ['cpf', 'nome', 'email', 'cpf_fm']
-  };
+  const LOTE_COLUNAS = ['cpf', 'nome', 'email'];
   const LOTE_ROTULO = { articulador: 'Articuladores', FE: 'Formadores Estaduais (FE)', FM: 'Formadoras Municipais (FM)', cursista: 'Cursistas' };
   const LOTE_AJUDA = {
-    articulador: 'municipios: vários separados por | (ex.: Guarulhos|Arujá). uf é opcional (padrão SP).',
-    FE: 'polo: nome do polo já cadastrado. macropolo só é preciso se o nome do polo se repetir.',
-    FM: 'cpf_fe e cpf_articulador: CPFs já importados. municipio deve ser um dos municípios do articulador.',
-    cursista: 'cpf_fm: CPF da FM já importada. Município, articulador e FE vêm da FM.'
+    articulador: 'Os articuladores entram no polo escolhido sem municípios; complete depois em Pessoas › Papéis.',
+    FE: 'As FEs ficam vinculadas ao polo escolhido.',
+    FM: 'As FMs entram no polo escolhido sem FE, articulador e município; complete depois em Pessoas › Papéis.',
+    cursista: 'Os cursistas entram no polo escolhido sem FM; complete depois em Pessoas › Papéis.'
   };
-  const LOTE_SINONIMOS = { municipios: ['municipios', 'municipio'], municipio: ['municipio', 'municipios'], macropolo: ['macropolo', 'macro-polo', 'macro polo'],
-    email: ['email', 'e-mail'], cpf_fe: ['cpf_fe', 'cpf fe', 'cpf_da_fe'], cpf_fm: ['cpf_fm', 'cpf fm', 'cpf_da_fm'],
-    cpf_articulador: ['cpf_articulador', 'cpf articulador', 'cpf_do_articulador'] };
+  const LOTE_SINONIMOS = { cpf: ['cpf'], nome: ['nome', 'nome completo'], email: ['email', 'e-mail'] };
   const LOTE_BLOCO = 200;
-  const L_ = { papel: 'FE', linhas: [], verificado: null, resultados: [], ocupado: false };
+  const L_ = { papel: 'FE', macros: [], polos: [], macropolo_id: '', polo_id: '', verificado: null, resultados: [], ocupado: false };
 
   const semAcento = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 
@@ -623,15 +616,14 @@
     const t = lerTabelaTexto(texto);
     if (t.length < 2) return { erro: 'Cole o cabeçalho e ao menos uma linha de dados.' };
     const cab = t[0].map(semAcento);
-    const esperadas = LOTE_COLUNAS[papel];
+    const esperadas = LOTE_COLUNAS;
     const pos = {};
     esperadas.forEach(col => {
       const nomes = (LOTE_SINONIMOS[col] || [col]).map(semAcento);
       const i = cab.findIndex(x => nomes.indexOf(x) >= 0);
       if (i >= 0) pos[col] = i;
     });
-    const obrig = esperadas.filter(c => c !== 'uf' && c !== 'macropolo');
-    const faltam = obrig.filter(c => pos[c] === undefined);
+    const faltam = esperadas.filter(c => pos[c] === undefined);
     if (faltam.length) return { erro: 'Faltam colunas no cabeçalho: ' + faltam.join(', ') + '.' };
     const linhas = t.slice(1).map((r, i) => {
       const o = { linha: i + 2 };
@@ -653,9 +645,12 @@
       cabecalhoPagina('Importação em lote', 'Importe um papel por vez, nesta ordem: articuladores, FEs, FMs e cursistas (cada um se refere ao anterior pelo CPF). Pode repetir a importação: quem já existe é ignorado.'),
       h('div', { class: 'cartao', style: 'padding:16px' },
         h('div', { class: 'barra' },
+          h('label', {}, 'Macro-polo ', h('select', { id: 'lote-macro', onchange: e => { L_.macropolo_id = e.target.value; L_.polo_id = ''; desenharPolosLote(); limparLote(); } })),
+          h('label', {}, 'Polo ', h('select', { id: 'lote-polo', onchange: e => { L_.polo_id = e.target.value; limparLote(); } }))),
+        h('div', { class: 'barra' },
           h('label', {}, 'Papel ', h('select', { id: 'lote-papel', onchange: e => { L_.papel = e.target.value; abrirLote.ajuda(); limparLote(); } },
             ...Object.keys(LOTE_ROTULO).map(k => h('option', { value: k, selected: k === L_.papel }, LOTE_ROTULO[k])))),
-          h('button', { class: 'btn', type: 'button', id: 'lote-modelo', onclick: () => baixarArquivo('modelo-' + L_.papel + '.csv', LOTE_COLUNAS[L_.papel].join(';') + '\n') }, 'Baixar modelo (CSV)'),
+          h('button', { class: 'btn', type: 'button', id: 'lote-modelo', onclick: () => baixarArquivo('modelo-' + L_.papel + '.csv', LOTE_COLUNAS.join(';') + '\n') }, 'Baixar modelo (CSV)'),
           h('label', { class: 'btn' }, 'Abrir arquivo…', h('input', { type: 'file', id: 'lote-arquivo', accept: '.csv,.tsv,.txt', style: 'display:none',
             onchange: async e => { const f = e.target.files[0]; if (f) { $('#lote-texto').value = await f.text(); limparLote(); } e.target.value = ''; } }))),
         h('p', { class: 'dica', id: 'lote-ajuda' }),
@@ -666,9 +661,25 @@
           h('button', { class: 'btn primario', type: 'button', id: 'lote-importar', disabled: true, onclick: () => executarLote(false) }, 'Importar'))),
       h('div', { id: 'lote-saida', 'aria-live': 'polite' }));
     abrirLote.ajuda();
+    carregarLocaisLote();
+  }
+  async function carregarLocaisLote() {
+    try {
+      const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
+      L_.macros = m.itens; L_.polos = p.itens;
+    } catch (e) { aviso(e.message || 'Não foi possível carregar os polos.', 'erro'); }
+    $('#lote-macro').replaceChildren(h('option', { value: '' }, 'Escolha…'),
+      ...L_.macros.map(x => h('option', { value: x.id, selected: x.id === L_.macropolo_id }, x.nome)));
+    desenharPolosLote();
+  }
+  function desenharPolosLote() {
+    const lista = L_.polos.filter(p => p.macropolo_id === L_.macropolo_id);
+    $('#lote-polo').replaceChildren(h('option', { value: '' }, L_.macropolo_id ? 'Escolha…' : 'Escolha o macro-polo antes'),
+      ...lista.map(x => h('option', { value: x.id, selected: x.id === L_.polo_id }, x.nome)));
+    $('#lote-polo').disabled = !L_.macropolo_id;
   }
   abrirLote.ajuda = () => {
-    $('#lote-ajuda').textContent = 'Colunas: ' + LOTE_COLUNAS[L_.papel].join(', ') + '. ' + LOTE_AJUDA[L_.papel];
+    $('#lote-ajuda').textContent = 'Colunas da planilha: ' + LOTE_COLUNAS.join(', ') + ' (CPF e e-mail são padronizados na importação). ' + LOTE_AJUDA[L_.papel];
   };
 
   function limparLote() {
@@ -680,6 +691,7 @@
   async function executarLote(simular) {
     if (L_.ocupado) return;
     const p = montarLinhasLote($('#lote-texto').value, L_.papel);
+    if (!L_.macropolo_id || !L_.polo_id) { aviso('Escolha o macro-polo e o polo antes de continuar.', 'erro'); return; }
     if (p.erro) { aviso(p.erro, 'erro'); return; }
     L_.ocupado = true;
     $('#lote-verificar').disabled = true; $('#lote-importar').disabled = true;
@@ -690,7 +702,7 @@
     try {
       for (let i = 0; i < total; i += LOTE_BLOCO) {
         saida.replaceChildren(h('p', { class: 'dica', id: 'lote-progresso' }, (simular ? 'Verificando ' : 'Importando ') + Math.min(i + LOTE_BLOCO, total) + ' de ' + total + '…'));
-        const r = await api('importacao.processar', { papel: L_.papel, linhas: p.linhas.slice(i, i + LOTE_BLOCO), simular });
+        const r = await api('importacao.processar', { papel: L_.papel, macropolo_id: L_.macropolo_id, polo_id: L_.polo_id, linhas: p.linhas.slice(i, i + LOTE_BLOCO), simular });
         Object.keys(resumo).forEach(k => { resumo[k] += r.resumo[k]; });
         r.linhas.forEach(x => acumulado.push(x));
       }
