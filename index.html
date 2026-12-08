@@ -108,6 +108,10 @@
   .barra .espaco { flex: 1; }
   .papel { display: inline-block; font-size: .78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #e3edf8; color: #1d4e7a; margin: 0 4px 4px 0; white-space: nowrap; }
   .papel.inativo { background: #eceff2; color: #6a7681; text-decoration: line-through; }
+  tr.clicavel { cursor: pointer; }
+  tr.clicavel:hover td { background: #f3f7fb; }
+  .link-nome { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; }
+  .link-nome:hover, .link-nome:focus-visible { text-decoration: underline; }
   .item-papel { border: 1px solid var(--borda, #d6dce2); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
   .item-papel.inativo { opacity: .65; }
   .item-papel .info { flex: 1; min-width: 220px; }
@@ -1127,272 +1131,246 @@
     });
   }
 
-  // -------------------------------------------------------------- Papéis (vínculos) da pessoa
+  // -------------------------------------------------------------- Ficha da pessoa (dados + papéis + vínculos)
   const ROTULO_PAPEL = { articulador: 'Articulador', FE: 'FE', FM: 'FM', cursista: 'Cursista' };
   const ORDEM_PAPEIS = ['articulador', 'FE', 'FM', 'cursista'];
+  const DICA_PAPEL = {
+    articulador: 'Informativo: municípios que acompanha (opcional).',
+    FE: 'Formadora estadual. O polo é o escolhido acima.',
+    FM: 'Formadora municipal: informe a FE e o município (pode completar depois em Vinculações).',
+    cursista: 'Informe a FM. O município e a FE vêm da FM (pode completar depois em Vinculações).'
+  };
 
-  function detalheVinculo(v) {
-    const partes = [];
-    if (v.papel === 'articulador') partes.push('Municípios: ' + (v.municipios.map(m => m.nome).join(', ') || '—'));
-    if (v.papel === 'FE') partes.push('Polo: ' + (v.polo ? `${v.polo.nome} (${v.polo.macropolo_nome})` : '—'));
-    if (v.papel === 'FM') partes.push('FE: ' + (v.fe ? v.fe.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'));
-    if (v.papel === 'cursista') partes.push('FM: ' + (v.fm ? v.fm.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'));
-    if (v.polo && v.papel !== 'FE') partes.push('Polo: ' + v.polo.nome);
-    if (v.incompleto) partes.push('INCOMPLETO');
-    return partes.join(' · ');
+  /** Caixa de busca com lista de resultados clicáveis. buscar(texto) -> [{id, rotulo}] */
+  function seletorBusca(o) {
+    const entrada = h('input', { type: 'search', id: 'busca-' + o.id, placeholder: o.placeholder, autocomplete: 'off', 'aria-label': o.placeholder });
+    const lista = h('div', { class: 'opcoes', id: 'opcoes-' + o.id, hidden: true });
+    let seq = 0;
+    const pesquisar = async () => {
+      const mine = ++seq;
+      let itens;
+      try { itens = await o.buscar(entrada.value.trim()); } catch (e) { if (e.codigo !== 'TOKEN') { lista.hidden = false; lista.replaceChildren(h('div', { class: 'vazio' }, e.erro || 'Erro na busca.')); } return; }
+      if (mine !== seq) return;               // resposta antiga
+      lista.hidden = false;
+      lista.replaceChildren(...(itens.length ? itens.map(i => h('button', { type: 'button', class: 'opcao', onclick: () => { o.aoEscolher(i); entrada.value = ''; lista.hidden = true; } }, i.rotulo))
+        : [h('div', { class: 'vazio' }, 'Nada encontrado.')]));
+    };
+    entrada.addEventListener('input', debounce(pesquisar, 300));
+    entrada.addEventListener('focus', () => { if (lista.hidden) pesquisar(); });
+    return { el: h('div', {}, entrada, lista) };
   }
 
-  async function abrirPapeis(pessoa) {
+  /** Seletor de um vínculo ativo de um papel (mostra o escolhido e permite trocar). */
+  function seletorVinculo(o) {
+    let escolhido = o.inicial ? { id: o.inicial.id, nome: o.inicial.nome, cpf: o.inicial.cpf } : null;
+    const area = h('div', { id: 'sel-' + o.id });
+    const desenhar = () => {
+      if (escolhido) {
+        area.replaceChildren(h('div', { class: 'escolhido', 'data-id': escolhido.id }, h('span', {}, escolhido.nome + (escolhido.cpf ? ' — ' + escolhido.cpf : '')),
+          h('button', { class: 'btn mini', type: 'button', onclick: () => { escolhido = null; desenhar(); if (o.aoMudar) o.aoMudar(null); } }, 'Trocar')));
+      } else {
+        const b = seletorBusca({ id: o.id, placeholder: 'Buscar ' + o.papel + ' por nome ou CPF…',
+          buscar: async t => (await api('vinculos.buscar', { papel: o.papel, busca: t })).itens.map(v => ({
+            id: v.id, nome: v.pessoa_nome, cpf: v.pessoa_cpf, vinculo: v,
+            rotulo: v.pessoa_nome + ' — ' + v.pessoa_cpf + (o.extra ? (o.extra(v) ? ' · ' + o.extra(v) : '') : (v.papel === 'articulador' ? ' · ' + v.municipios.map(m => m.nome).join(', ') : '')) })),
+          aoEscolher: i => { escolhido = { id: i.id, nome: i.nome, cpf: i.cpf }; desenhar(); if (o.aoMudar) o.aoMudar(i.vinculo); } });
+        area.replaceChildren(b.el);
+      }
+    };
+    desenhar();
+    return { el: h('div', { class: 'campo' }, h('label', {}, o.rotulo), area, o.erro), valor: () => (escolhido ? escolhido.id : '') };
+  }
+
+
+
+  async function abrirFicha(pessoa) {
     const dlg = $('#dlg-papeis');
-    let vinculos = [];
-    const fechar = () => { dlg.close(); carregarPessoas(); };
+    const nova = !pessoa;
+    dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado' }, 'Carregando…')));
+    if (!dlg.open) dlg.showModal();
+    let vinculos = [], macros = [], polos = [];
+    try {
+      const reqs = [api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })];
+      if (!nova) reqs.push(api('vinculos.listar', { pessoa_id: pessoa.id, porPagina: 50 }));
+      const [m, p, v] = await Promise.all(reqs);
+      macros = m.itens; polos = p.itens; vinculos = v ? v.itens : [];
+    } catch (e) {
+      if (e.codigo !== 'TOKEN') dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível abrir a ficha.'),
+        h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Fechar'))));
+      return;
+    }
+    const doPapel = {};
+    vinculos.forEach(v => { doPapel[v.papel] = v; });
+    const ativos = vinculos.filter(v => v.ativo !== 'NAO').map(v => v.papel);
+    const inativa = !nova && pessoa.ativo === 'NAO';
 
-    async function recarregar() {
-      dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado' }, 'Carregando…')));
-      if (!dlg.open) dlg.showModal();
+    // ---- dados pessoais
+    const campos = {
+      cpf: criarCampo({ id: 'cpf', rotulo: 'CPF', valor: nova ? '' : pessoa.cpf, props: { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14' } }),
+      nome: criarCampo({ id: 'nome', rotulo: 'Nome completo', valor: nova ? '' : pessoa.nome, dica: 'Sem abreviações: use o nome por extenso.' }),
+      email: criarCampo({ id: 'email', rotulo: 'E-mail', valor: nova ? '' : pessoa.email, props: { inputmode: 'email' } }),
+      data_nascimento: criarCampo({ id: 'data_nascimento', rotulo: 'Data de nascimento', valor: nova ? '' : (pessoa.data_nascimento || ''),
+        dica: 'dd/mm/aaaa. Obrigatória para FE, FM e cursista.', props: { inputmode: 'numeric', placeholder: 'dd/mm/aaaa', maxlength: '10' } })
+    };
+    campos.cpf.inp.addEventListener('input', () => { campos.cpf.inp.value = mascaraCpf(campos.cpf.inp.value); });
+    campos.data_nascimento.inp.addEventListener('input', () => { campos.data_nascimento.inp.value = mascaraData(campos.data_nascimento.inp.value); });
+
+    // ---- polo comum aos papéis
+    const comPolo = vinculos.filter(v => v.polo && v.ativo !== 'NAO')[0] || vinculos.filter(v => v.polo)[0];
+    const poloIni = comPolo ? polos.filter(p => p.id === comPolo.polo.id)[0] : null;
+    const campoMacro = criarCampo({ id: 'macropolo_id', rotulo: 'Macro-polo', valor: poloIni ? poloIni.macropolo_id : '',
+      opcoes: [{ valor: '', rotulo: 'Escolha…' }].concat(macros.map(m => ({ valor: m.id, rotulo: m.nome }))) });
+    const campoPolo = criarCampo({ id: 'polo_id', rotulo: 'Polo', valor: '', opcoes: [{ valor: '', rotulo: 'Escolha o macro-polo antes' }] });
+    const refazPolos = () => {
+      const lista = polos.filter(p => p.macropolo_id === campoMacro.inp.value);
+      campoPolo.inp.replaceChildren(h('option', { value: '' }, campoMacro.inp.value ? 'Escolha…' : 'Escolha o macro-polo antes'), ...lista.map(p => h('option', { value: p.id }, p.nome)));
+    };
+    refazPolos();
+    if (poloIni) campoPolo.inp.value = poloIni.id;
+    campoMacro.inp.addEventListener('change', () => { refazPolos(); campoPolo.inp.value = ''; });
+    ['cpf', 'nome', 'email', 'data_nascimento'].forEach(k => campos[k].inp.addEventListener('input', () => marcarErro(campos[k], '')));
+    campoMacro.inp.addEventListener('change', () => { marcarErro(campoMacro, ''); marcarErro(campoPolo, ''); });
+    campoPolo.inp.addEventListener('change', () => marcarErro(campoPolo, ''));
+
+    // ---- papéis
+    const errs = {};
+    const err = id => { const d = h('div', { id: 'e-' + id, class: 'erro-campo', role: 'alert' }); errs[id] = d; return d; };
+    const errPapeis = err('papeis');
+    const sel = new Set(ativos);
+    const colet = {};                           // papel -> () => detalhes
+    const blocos = {};
+
+    function montarDetalhe(papel) {
+      const v = doPapel[papel];
+      if (papel === 'articulador') {
+        const mun = new Map((v ? v.municipios : []).map(m => [m.id, m.nome]));
+        const chips = h('div', { class: 'chips', id: 'p-chips' });
+        const redesenhar = () => chips.replaceChildren(...Array.from(mun, ([id, nome]) =>
+          h('span', { class: 'chip', 'data-id': id }, nome, h('button', { type: 'button', 'aria-label': 'Remover ' + nome, onclick: () => { mun.delete(id); redesenhar(); } }, '×'))));
+        redesenhar();
+        const busca = seletorBusca({ id: 'municipios_ids', placeholder: 'Buscar município para adicionar…',
+          buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens.map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') })),
+          aoEscolher: o => { mun.set(o.id, o.nome); redesenhar(); } });
+        colet.articulador = () => ({ municipios_ids: Array.from(mun.keys()) });
+        return h('div', {}, chips, busca.el, err('municipios_ids'));
+      }
+      if (papel === 'FM') {
+        const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: v ? v.fe : null, erro: err('fe_vinculo_id') });
+        let munEsc = v && v.municipio ? { id: v.municipio.id, nome: v.municipio.nome } : null;
+        const area = h('div', { id: 'sel-municipio_id' });
+        const desenhaMun = () => {
+          if (munEsc) area.replaceChildren(h('div', { class: 'escolhido', 'data-id': munEsc.id }, h('span', {}, munEsc.nome),
+            h('button', { class: 'btn mini', type: 'button', onclick: () => { munEsc = null; desenhaMun(); } }, 'Trocar')));
+          else area.replaceChildren(seletorBusca({ id: 'municipio_id', placeholder: 'Buscar município…',
+            buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens.map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') })),
+            aoEscolher: o => { munEsc = { id: o.id, nome: o.nome }; desenhaMun(); } }).el);
+        };
+        desenhaMun();
+        colet.FM = () => ({ fe_vinculo_id: sFE.valor(), municipio_id: munEsc ? munEsc.id : '' });
+        return h('div', {}, sFE.el, h('div', { class: 'campo' }, h('label', {}, 'Município da FM'), area, err('municipio_id')));
+      }
+      if (papel === 'cursista') {
+        const sFM = seletorVinculo({ id: 'fm_vinculo_id', rotulo: 'FM da cursista', papel: 'FM', inicial: v ? v.fm : null, erro: err('fm_vinculo_id'),
+          extra: x => [x.municipio ? x.municipio.nome : '', x.fe ? 'FE ' + x.fe.nome : ''].filter(Boolean).join(' · ') });
+        colet.cursista = () => ({ fm_vinculo_id: sFM.valor() });
+        return sFM.el;
+      }
+      return null;                                // FE: sem campos extras
+    }
+
+    const linhas = ORDEM_PAPEIS.map(papel => {
+      const v = doPapel[papel];
+      const corpo = h('div', { class: 'detalhe-papel', style: 'margin:8px 0 0 28px' }, h('div', { class: 'dica' }, DICA_PAPEL[papel]), montarDetalhe(papel));
+      const mostrar = () => { corpo.hidden = !sel.has(papel); };
+      const cx = h('input', { type: 'checkbox', id: 'cx-papel-' + papel, value: papel, checked: sel.has(papel), disabled: inativa,
+        onchange: e => { if (e.target.checked) sel.add(papel); else sel.delete(papel); mostrar(); errPapeis.textContent = ''; } });
+      mostrar();
+      blocos[papel] = corpo;
+      return h('div', { class: 'item-papel' + (v && v.ativo === 'NAO' ? ' inativo' : ''), 'data-papel': papel, style: 'display:block' },
+        h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' }, cx,
+          h('span', { class: 'papel' + (v && v.ativo === 'NAO' ? ' inativo' : '') }, ROTULO_PAPEL[papel]),
+          v && v.ativo === 'NAO' ? h('span', { class: 'dica' }, 'inativo') : null),
+        corpo);
+    });
+
+    // ---- ações
+    const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
+    const salvar = h('button', { class: 'btn primario', type: 'button', id: 'btn-salvar-ficha', disabled: false }, 'Salvar');
+    const idsErro = ['cpf', 'nome', 'email', 'data_nascimento'];
+    const mostrarErros = det => {
+      erroGeral.textContent = '';
+      idsErro.forEach(k => marcarErro(campos[k], ''));
+      marcarErro(campoMacro, ''); marcarErro(campoPolo, '');
+      Object.keys(errs).forEach(k => { errs[k].textContent = ''; });
+      Object.keys(det || {}).forEach(k => {
+        const msg = [].concat(det[k])[0];
+        if (campos[k]) marcarErro(campos[k], msg);
+        else if (k === 'macropolo_id') marcarErro(campoMacro, msg);
+        else if (k === 'polo_id') marcarErro(campoPolo, msg);
+        else if (errs[k]) errs[k].textContent = [].concat(det[k]).join(' ');
+        else erroGeral.textContent = msg;
+      });
+      const primeiro = idsErro.find(k => det && det[k]);
+      if (primeiro) campos[primeiro].inp.focus();
+    };
+    const montar = () => {
+      const papeis = ORDEM_PAPEIS.filter(p => sel.has(p));
+      const detalhes = {};
+      papeis.forEach(p => { if (colet[p]) detalhes[p] = colet[p](); });
+      return { id: nova ? undefined : pessoa.id, cpf: campos.cpf.inp.value, nome: campos.nome.inp.value, email: campos.email.inp.value,
+        data_nascimento: campos.data_nascimento.inp.value, macropolo_id: campoMacro.inp.value, polo_id: campoPolo.inp.value, papeis, detalhes };
+    };
+    const locais = d => {
+      const e = {};
+      const rc = Validacao.validarCpf(d.cpf), rn = Validacao.validarNome(d.nome), re = Validacao.validarEmail(d.email);
+      if (!rc.ok) e.cpf = rc.erros[0];
+      if (!rn.ok) e.nome = rn.erros[0];
+      if (!re.ok) e.email = re.erros[0];
+      if (String(d.data_nascimento).trim() !== '') { const rd = Validacao.validarDataNascimento(d.data_nascimento); if (!rd.ok) e.data_nascimento = rd.erros[0]; }
+      return e;
+    };
+    let enviando = false;
+    salvar.addEventListener('click', async () => {
+      if (enviando) return;
+      const d = montar();
+      const loc = locais(d);
+      enviando = true; salvar.disabled = true; salvar.textContent = 'Salvando…';
       try {
-        vinculos = (await api('vinculos.listar', { pessoa_id: pessoa.id, porPagina: 50 })).itens;
+        if (Object.keys(loc).length) {
+          let srv = {};
+          try { await api('pessoas.salvarFicha', Object.assign({}, d, { somente_validar: true })); }
+          catch (e) { if (e.codigo === 'VALIDACAO' && e.detalhes) { Object.keys(e.detalhes).forEach(k => { srv[k] = [].concat(e.detalhes[k])[0]; }); } }
+          mostrarErros(Object.assign({}, srv, loc));
+          return;
+        }
+        mostrarErros({});
+        const r = await api('pessoas.salvarFicha', d);
+        dlg.close();
+        aviso((r.criada ? 'Pessoa cadastrada: ' : 'Ficha salva: ') + r.pessoa.nome + (r.papeis.length ? ' (' + r.papeis.map(x => ROTULO_PAPEL[x]).join(', ') + ')' : '') + '.');
+        (r.avisos || []).forEach(a => aviso(a, 'atencao', 9000));
+        carregarPessoas();
       } catch (e) {
-        dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível carregar os papéis.'),
-          h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Fechar'))));
-        return;
-      }
-      await carregarLocais();
-      desenharLista();
-    }
+        if (e.codigo === 'VALIDACAO' && e.detalhes) mostrarErros(e.detalhes);
+        else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível salvar.';
+      } finally { enviando = false; salvar.disabled = false; salvar.textContent = 'Salvar'; }
+    });
 
-    let locais = null;                       // { macros, polos } carregados uma vez
-    async function carregarLocais() {
-      if (locais) return;
-      try {
-        const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
-        locais = { macros: m.itens, polos: p.itens };
-      } catch (e) { locais = { macros: [], polos: [] }; }
-    }
-
-    function desenharLista(msgErro, marcados) {
-      const porPapel = {};
-      vinculos.forEach(v => { porPapel[v.papel] = v; });
-      const atuais = vinculos.filter(v => v.ativo !== 'NAO').map(v => v.papel);
-      const sel = new Set(marcados || atuais);
-      const erro = h('div', { class: 'erro-geral', role: 'alert' }, msgErro || '');
-      const inativaPessoa = pessoa.ativo === 'NAO';
-
-      // polo para os papéis novos: começa pelo polo de um vínculo existente
-      const comPolo = vinculos.filter(v => v.polo)[0];
-      const poloInicial = comPolo ? comPolo.polo : null;
-      const selMacro = h('select', { id: 'pp-macro', 'aria-label': 'Macro-polo' }), selPolo = h('select', { id: 'pp-polo', 'aria-label': 'Polo' });
-      const preencherPolos = () => {
-        const lista = (locais ? locais.polos : []).filter(p => p.macropolo_id === selMacro.value);
-        selPolo.replaceChildren(h('option', { value: '' }, selMacro.value ? 'Escolha o polo…' : 'Escolha o macro-polo antes'),
-          ...lista.map(p => h('option', { value: p.id }, p.nome)));
-      };
-      selMacro.replaceChildren(h('option', { value: '' }, 'Escolha o macro-polo…'), ...(locais ? locais.macros : []).map(m => h('option', { value: m.id }, m.nome)));
-      selMacro.addEventListener('change', preencherPolos);
-      if (poloInicial && locais) {
-        const po = locais.polos.filter(p => p.id === poloInicial.id)[0];
-        if (po) { selMacro.value = po.macropolo_id; preencherPolos(); selPolo.value = po.id; }
-      }
-      if (!selPolo.options.length) preencherPolos();
-      const blocoPolo = h('div', { class: 'campo', id: 'pp-bloco-polo' },
-        h('label', {}, 'Polo dos papéis novos'), h('div', { class: 'barra', style: 'margin:0' }, selMacro, selPolo),
-        h('div', { class: 'dica' }, 'Usado só para papéis que a pessoa ainda não tinha.'));
-
-      const linhas = ORDEM_PAPEIS.map(papel => {
-        const v = porPapel[papel];
-        const cx = h('input', { type: 'checkbox', id: 'cx-papel-' + papel, value: papel, checked: sel.has(papel), disabled: inativaPessoa,
-          onchange: e => { if (e.target.checked) sel.add(papel); else sel.delete(papel); } });
-        return h('div', { class: 'item-papel' + (v && v.ativo === 'NAO' ? ' inativo' : ''), 'data-papel': papel },
-          h('label', { class: 'info', style: 'display:flex;gap:10px;align-items:flex-start;cursor:pointer;flex:1' }, cx,
-            h('span', {}, h('span', { class: 'papel' + (v && v.ativo === 'NAO' ? ' inativo' : '') }, ROTULO_PAPEL[papel]),
-              v && v.ativo === 'NAO' ? h('span', { class: 'dica' }, ' inativo') : null,
-              v ? h('div', { class: 'detalhe' }, detalheVinculo(v)) : h('div', { class: 'detalhe dica' }, 'Sem este papel'))),
-          v && v.ativo !== 'NAO' ? h('div', { class: 'acoes-papel' }, h('button', { class: 'btn mini', type: 'button', onclick: () => desenharForm(v) }, 'Editar')) : null);
-      });
-
-      const faltam = ORDEM_PAPEIS.filter(p => !atuais.includes(p) && !porPapel[p]);
-      const salvar = h('button', { class: 'btn primario', type: 'button', id: 'btn-salvar-papeis', disabled: inativaPessoa }, 'Salvar papéis');
-      salvar.addEventListener('click', async () => {
-        erro.textContent = '';
-        const quer = ORDEM_PAPEIS.filter(p => sel.has(p));
-        const mudou = ORDEM_PAPEIS.some(p => sel.has(p) !== atuais.includes(p));
-        if (!mudou) { erro.textContent = 'Nenhuma alteração: marque ou desmarque papéis antes de salvar.'; return; }
-        salvar.disabled = true; salvar.textContent = 'Salvando…';
-        try {
-          const r = await api('vinculos.definirPapeis', { pessoa_id: pessoa.id, papeis: quer, polo_id: selPolo.value });
-          aviso('Papéis atualizados: ' + (r.papeis.map(x => ROTULO_PAPEL[x]).join(', ') || 'nenhum') + '.');
-          await recarregar();
-        } catch (e) {
-          if (e.codigo !== 'TOKEN') { erro.textContent = e.erro || e.message || 'Não foi possível salvar.'; }
-          salvar.disabled = false; salvar.textContent = 'Salvar papéis';
-        }
-      });
-
-      dlg.replaceChildren(h('div', { class: 'conteudo' },
-        h('h2', { id: 'dlg-papeis-titulo' }, 'Papéis de ' + pessoa.nome),
-        h('div', { class: 'dica', style: 'margin-bottom:12px' }, pessoa.cpf),
-        inativaPessoa ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar novos papéis.') : null,
-        h('p', { class: 'dica' }, 'Marque os papéis que a pessoa tem neste ciclo. Desmarcar inativa o papel (nada é apagado). FE/FM/cursista novos entram "incompletos": complete em Vinculações.'),
-        vinculos.length === 0 ? h('p', { class: 'dica', id: 'papeis-vazio' }, 'Esta pessoa ainda não tem nenhum papel.') : null,
-        erro, ...linhas, blocoPolo,
-        h('div', { class: 'rodape-janela' },
-          h('button', { class: 'btn', type: 'button', id: 'btn-fechar-papeis', onclick: fechar }, 'Fechar'),
-          h('button', { class: 'btn', type: 'button', id: 'btn-add-papel', disabled: faltam.length === 0 || inativaPessoa,
-            title: 'Dar um papel já informando FE, município ou municípios', onclick: () => desenharForm(null, faltam) }, '+ Papel com detalhes'),
-          salvar)));
-    }
-
-    async function mudarAtivo(v, ativo) {
-      try {
-        await api('vinculos.ativo', { id: v.id, ativo: ativo });
-        aviso(ativo === 'SIM' ? 'Papel reativado.' : 'Papel inativado.');
-        await recarregar();
-      } catch (e) {
-        if (e.codigo !== 'TOKEN') desenharLista(e.erro || 'Não foi possível alterar.');
-      }
-    }
-
-    function desenharForm(atual, faltam) {
-      const editando = !!atual;
-      const selPapel = h('select', { id: 'p-papel', 'aria-label': 'Papel', disabled: editando },
-        (editando ? [atual.papel] : faltam).map(p => h('option', { value: p }, ROTULO_PAPEL[p])));
-      const bloco = h('div', { id: 'p-bloco' });
-      const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
-      const erros = {};
-      let campos = {};                       // papel atual -> { coletar(), erros }
-
-      const errCampo = id => { const d = h('div', { class: 'erro-campo', id: 'pe-' + id, role: 'alert' }); erros[id] = d; return d; };
-      const mostrarErros = det => {
-        Object.keys(erros).forEach(k => { erros[k].textContent = ''; });
-        Object.keys(det || {}).forEach(k => { if (erros[k]) erros[k].textContent = [].concat(det[k])[0]; else erroGeral.textContent = [].concat(det[k])[0]; });
-      };
-
-      const limparErro = id => { if (erros[id]) erros[id].textContent = ''; };
-      function montarBloco() {
-        const papel = selPapel.value;
-        Object.keys(erros).forEach(k => delete erros[k]);
-        campos = {};
-        if (papel === 'articulador') {
-          const sel = new Map((editando ? atual.municipios : []).map(m => [m.id, m.nome]));
-          const chips = h('div', { class: 'chips', id: 'p-chips' });
-          const redesenharChips = () => chips.replaceChildren(...Array.from(sel, ([id, nome]) =>
-            h('span', { class: 'chip', 'data-id': id }, nome, h('button', { type: 'button', 'aria-label': 'Remover ' + nome, onclick: () => { sel.delete(id); redesenharChips(); } }, '×'))));
-          redesenharChips();
-          const busca = seletorBusca({
-            id: 'municipios_ids', placeholder: 'Buscar município para adicionar…',
-            buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens
-              .map(m => ({ id: m.id, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : ''), nome: m.nome })),
-            aoEscolher: o => { sel.set(o.id, o.nome); redesenharChips(); }
-          });
-          bloco.replaceChildren(h('div', { class: 'campo' }, h('label', {}, 'Municípios do articulador'), chips, busca.el, errCampo('municipios_ids')));
-          campos.coletar = () => ({ municipios_ids: Array.from(sel.keys()) });
-        } else if (papel === 'FE') {
-          const selPolo = h('select', { id: 'p-polo', onchange: () => limparErro('polo_id') }, h('option', { value: '' }, 'Carregando…'));
-          bloco.replaceChildren(h('div', { class: 'campo' }, h('label', { for: 'p-polo' }, 'Polo da FE'), selPolo, errCampo('polo_id')));
-          api('polos.listar', { ativo: 'SIM' }).then(r => {
-            const ops = r.itens.map(p => ({ id: p.id, rotulo: `${p.nome} (${p.macropolo_nome})` }));
-            if (editando && atual.polo && !ops.some(o => o.id === atual.polo.id)) ops.push({ id: atual.polo.id, rotulo: atual.polo.nome + ' (inativo)' });
-            selPolo.replaceChildren(h('option', { value: '' }, 'Selecione o polo…'), ...ops.map(o => h('option', { value: o.id }, o.rotulo)));
-            selPolo.value = editando && atual.polo ? atual.polo.id : '';
-          }).catch(() => { selPolo.replaceChildren(h('option', { value: '' }, 'Não foi possível carregar os polos')); });
-          campos.coletar = () => ({ polo_id: selPolo.value });
-        } else if (papel === 'FM') {
-          const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: editando ? atual.fe : null, erro: errCampo('fe_vinculo_id') });
-          let munEsc = editando && atual.municipio ? { id: atual.municipio.id, nome: atual.municipio.nome } : null;
-          const areaMun = h('div', { id: 'sel-municipio_id' });
-          const desenharMun = () => {
-            if (munEsc) {
-              areaMun.replaceChildren(h('div', { class: 'escolhido', 'data-id': munEsc.id }, h('span', {}, munEsc.nome),
-                h('button', { class: 'btn mini', type: 'button', onclick: () => { munEsc = null; desenharMun(); } }, 'Trocar')));
-            } else {
-              areaMun.replaceChildren(seletorBusca({
-                id: 'municipio_id', placeholder: 'Buscar município…',
-                buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens
-                  .map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') })),
-                aoEscolher: o => { munEsc = { id: o.id, nome: o.nome }; limparErro('municipio_id'); desenharMun(); }
-              }).el);
-            }
-          };
-          desenharMun();
-          bloco.replaceChildren(sFE.el, h('div', { class: 'campo' }, h('label', {}, 'Município da FM'), areaMun, errCampo('municipio_id')));
-          campos.coletar = () => ({ fe_vinculo_id: sFE.valor(), municipio_id: munEsc ? munEsc.id : '' });
-        } else if (papel === 'cursista') {
-          const sFM = seletorVinculo({ id: 'fm_vinculo_id', rotulo: 'FM da cursista', papel: 'FM', inicial: editando ? atual.fm : null,
-            erro: errCampo('fm_vinculo_id'), extra: v => [v.municipio ? v.municipio.nome : '', v.fe ? 'FE ' + v.fe.nome : ''].filter(Boolean).join(' · ') });
-          bloco.replaceChildren(sFM.el, h('div', { class: 'dica' }, 'O município e a FE da cursista vêm da FM escolhida.'));
-          campos.coletar = () => ({ fm_vinculo_id: sFM.valor() });
-        }
-      }
-
-      const salvar = h('button', { class: 'btn primario', type: 'button', id: 'btn-salvar-papel' }, 'Salvar');
-      salvar.addEventListener('click', async () => {
-        erroGeral.textContent = ''; mostrarErros({});
-        salvar.disabled = true; salvar.textContent = 'Salvando…';
-        try {
-          const dados = campos.coletar();
-          if (editando) await api('vinculos.editar', Object.assign({ id: atual.id }, dados));
-          else await api('vinculos.criar', Object.assign({ pessoa_id: pessoa.id, papel: selPapel.value }, dados));
-          aviso(editando ? 'Papel atualizado.' : 'Papel adicionado: ' + ROTULO_PAPEL[selPapel.value] + '.');
-          await recarregar();
-        } catch (e) {
-          if (e.codigo === 'VALIDACAO' && e.detalhes) mostrarErros(e.detalhes);
-          else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível salvar.';
-          salvar.disabled = false; salvar.textContent = 'Salvar';
-        }
-      });
-
-      selPapel.addEventListener('change', montarBloco);
-      montarBloco();
-      dlg.replaceChildren(h('div', { class: 'conteudo' },
-        h('h2', { id: 'dlg-papeis-titulo' }, (editando ? 'Editar papel — ' : 'Novo papel — ') + pessoa.nome),
-        h('div', { class: 'campo' }, h('label', { for: 'p-papel' }, 'Papel'), selPapel),
-        bloco, erroGeral,
-        h('div', { class: 'rodape-janela' },
-          h('button', { class: 'btn', type: 'button', id: 'btn-voltar-papeis', onclick: () => desenharLista('') }, 'Voltar'), salvar)));
-    }
-
-    /** Caixa de busca com lista de resultados clicáveis. buscar(texto) -> [{id, rotulo}] */
-    function seletorBusca(o) {
-      const entrada = h('input', { type: 'search', id: 'busca-' + o.id, placeholder: o.placeholder, autocomplete: 'off', 'aria-label': o.placeholder });
-      const lista = h('div', { class: 'opcoes', id: 'opcoes-' + o.id, hidden: true });
-      let seq = 0;
-      const pesquisar = async () => {
-        const mine = ++seq;
-        let itens;
-        try { itens = await o.buscar(entrada.value.trim()); } catch (e) { if (e.codigo !== 'TOKEN') { lista.hidden = false; lista.replaceChildren(h('div', { class: 'vazio' }, e.erro || 'Erro na busca.')); } return; }
-        if (mine !== seq) return;               // resposta antiga
-        lista.hidden = false;
-        lista.replaceChildren(...(itens.length ? itens.map(i => h('button', { type: 'button', class: 'opcao', onclick: () => { o.aoEscolher(i); entrada.value = ''; lista.hidden = true; } }, i.rotulo))
-          : [h('div', { class: 'vazio' }, 'Nada encontrado.')]));
-      };
-      entrada.addEventListener('input', debounce(pesquisar, 300));
-      entrada.addEventListener('focus', () => { if (lista.hidden) pesquisar(); });
-      return { el: h('div', {}, entrada, lista) };
-    }
-
-    /** Seletor de um vínculo ativo de um papel (mostra o escolhido e permite trocar). */
-    function seletorVinculo(o) {
-      let escolhido = o.inicial ? { id: o.inicial.id, nome: o.inicial.nome, cpf: o.inicial.cpf } : null;
-      const area = h('div', { id: 'sel-' + o.id });
-      const desenhar = () => {
-        if (escolhido) {
-          area.replaceChildren(h('div', { class: 'escolhido', 'data-id': escolhido.id }, h('span', {}, escolhido.nome + (escolhido.cpf ? ' — ' + escolhido.cpf : '')),
-            h('button', { class: 'btn mini', type: 'button', onclick: () => { escolhido = null; desenhar(); if (o.aoMudar) o.aoMudar(null); } }, 'Trocar')));
-        } else {
-          const b = seletorBusca({ id: o.id, placeholder: 'Buscar ' + o.papel + ' por nome ou CPF…',
-            buscar: async t => (await api('vinculos.buscar', { papel: o.papel, busca: t })).itens.map(v => ({
-              id: v.id, nome: v.pessoa_nome, cpf: v.pessoa_cpf, vinculo: v,
-              rotulo: v.pessoa_nome + ' — ' + v.pessoa_cpf + (o.extra ? (o.extra(v) ? ' · ' + o.extra(v) : '') : (v.papel === 'articulador' ? ' · ' + v.municipios.map(m => m.nome).join(', ') : '')) })),
-            aoEscolher: i => { escolhido = { id: i.id, nome: i.nome, cpf: i.cpf }; desenhar(); if (o.aoMudar) o.aoMudar(i.vinculo); } });
-          area.replaceChildren(b.el);
-        }
-      };
-      desenhar();
-      return { el: h('div', { class: 'campo' }, h('label', {}, o.rotulo), area, o.erro), valor: () => (escolhido ? escolhido.id : '') };
-    }
-
-    await recarregar();
+    const secao = t => h('h3', { style: 'margin:16px 0 8px;font-size:1rem' }, t);
+    dlg.replaceChildren(h('div', { class: 'conteudo' },
+      h('h2', { id: 'dlg-papeis-titulo' }, nova ? 'Nova pessoa' : pessoa.nome),
+      !nova ? h('div', { class: 'meta' }, `Última alteração: ${fmtData(pessoa.alterado_em)} por ${pessoa.alterado_por || '—'}`) : null,
+      inativa ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar papéis.') : null,
+      erroGeral,
+      secao('Dados pessoais'),
+      campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el,
+      secao('Papéis neste ciclo'),
+      h('p', { class: 'dica' }, 'Marque os papéis da pessoa e preencha os detalhes. Desmarcar inativa o papel (nada é apagado).'),
+      h('div', { class: 'barra', style: 'margin:0 0 8px' }, campoMacro.el, campoPolo.el),
+      errPapeis, ...linhas,
+      h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', id: 'btn-fechar-ficha', onclick: () => dlg.close() }, 'Cancelar'), salvar)));
+    campos[nova ? 'cpf' : 'nome'].inp.focus();
   }
+
 
   // -------------------------------------------------------------- Pessoas
   const P = { busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
@@ -1404,8 +1382,8 @@
       oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
     });
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Use o botão Papéis de cada pessoa para definir se ela é articulador, FE, FM ou cursista. FE, FM e cursista precisam de data de nascimento.',
-        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => formPessoa(null) }, '+ Nova pessoa')),
+      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Clique no nome para abrir a ficha: dados, papéis (articulador, FE, FM, cursista), polo, FE/FM e município.',
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => abrirFicha(null) }, '+ Nova pessoa')),
       h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
       h('div', { class: 'barra', id: 'filtros-pessoas' },
         h('label', {}, 'Papel ', h('select', { id: 'filtro-papel', onchange: e => { P.papel = e.target.value; P.pagina = 1; carregarPessoas(); } },
@@ -1447,8 +1425,9 @@
         filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== '' || P.macropolo_id !== '' || P.polo_id !== '',
         recarregar: carregarPessoas, paginado: true,
         irPara: n => { P.pagina = n; carregarPessoas(); },
-        linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
-          h('td', { class: 'nome' }, p.nome),
+        linha: p => h('tr', { class: (p.ativo === 'NAO' ? 'inativo ' : '') + 'clicavel', title: 'Abrir a ficha de ' + p.nome,
+          onclick: ev => { if (!ev.target.closest('button, a, input, select')) abrirFicha(p); } },
+          h('td', { class: 'nome' }, h('button', { type: 'button', class: 'link-nome', onclick: () => abrirFicha(p) }, p.nome)),
           h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
           h('td', { 'data-rotulo': 'Nascimento' }, p.data_nascimento || '—'),
           h('td', { 'data-rotulo': 'E-mail' }, p.email),
@@ -1458,92 +1437,8 @@
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
           celulaAlteracao(p),
           h('td', { class: 'acoes' },
-            h('button', { class: 'btn mini', type: 'button', onclick: () => abrirPapeis(p) }, 'Papéis'),
-            h('button', { class: 'btn mini', type: 'button', onclick: () => formPessoa(p) }, 'Editar'),
             botoesAtivo('pessoas.ativo', p, carregarPessoas, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.', true)))
       }));
-  }
-
-  /** Mesma biblioteca do servidor (validacao.js). */
-  const PERFIS_CADASTRO = [{ valor: 'articulador', rotulo: 'Articulador' }, { valor: 'FE', rotulo: 'FE' }, { valor: 'FM', rotulo: 'FM' }, { valor: 'cursista', rotulo: 'Cursista' }];
-  const perfisDe = v => String(v.perfis || '').split(',').filter(Boolean);
-
-  function validarPessoaLocal(v, criacao) {
-    const erros = {};
-    const rc = Validacao.validarCpf(v.cpf), rn = Validacao.validarNome(v.nome), re = Validacao.validarEmail(v.email);
-    if (!rc.ok) erros.cpf = rc.erros[0];
-    if (!rn.ok) erros.nome = rn.erros[0];
-    if (!re.ok) erros.email = re.erros[0];
-    const vazia = String(v.data_nascimento || '').trim() === '';
-    if (!vazia) {
-      const rd = Validacao.validarDataNascimento(v.data_nascimento);
-      if (!rd.ok) erros.data_nascimento = rd.erros[0];
-    }
-    if (criacao) {
-      const perfis = perfisDe(v);
-      if (perfis.length === 0) erros.perfis = 'Escolha ao menos um perfil.';
-      if (!v.macropolo_id) erros.macropolo_id = 'Escolha o macro-polo.';
-      if (!v.polo_id) erros.polo_id = 'Escolha o polo.';
-      if (vazia && perfis.some(p => p !== 'articulador')) erros.data_nascimento = 'Data de nascimento obrigatória para FE, FM e cursista.';
-    }
-    return erros;
-  }
-
-  const achatarDetalhes = d => { const o = {}; Object.keys(d || {}).forEach(k => { o[k] = [].concat(d[k])[0]; }); return o; };
-
-  async function formPessoa(pessoa) {
-    const editando = !!pessoa;
-    let macros = [], polos = [];
-    if (!editando) {
-      try {
-        const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
-        macros = m.itens; polos = p.itens;
-      } catch (e) { if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível carregar macro-polos e polos.', 'erro'); return; }
-    }
-    const cpfBase = v => Object.assign({}, v, editando ? { id: pessoa.id } : { perfis: perfisDe(v) });
-    const campos = [
-      { id: 'cpf', rotulo: 'CPF', valor: editando ? pessoa.cpf : '', mascara: mascaraCpf,
-        props: { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14' } },
-      { id: 'nome', rotulo: 'Nome completo', valor: editando ? pessoa.nome : '', dica: 'Sem abreviações: use o nome por extenso.' },
-      { id: 'email', rotulo: 'E-mail', valor: editando ? pessoa.email : '', props: { inputmode: 'email' } },
-      { id: 'data_nascimento', rotulo: 'Data de nascimento', valor: editando ? (pessoa.data_nascimento || '') : '', mascara: mascaraData,
-        dica: 'dd/mm/aaaa. Obrigatória para FE, FM e cursista (conferência do nome na Receita Federal).',
-        props: { inputmode: 'numeric', placeholder: 'dd/mm/aaaa', maxlength: '10' } }
-    ];
-    if (!editando) {
-      campos.push(
-        { id: 'perfis', rotulo: 'Perfis', caixas: PERFIS_CADASTRO, valor: '', dica: 'Escolha um ou mais. FM e cursista são ligados à FM/FE depois, em Vinculações.' },
-        { id: 'macropolo_id', rotulo: 'Macro-polo', valor: '', opcoes: [{ valor: '', rotulo: 'Escolha…' }].concat(macros.map(m => ({ valor: m.id, rotulo: m.nome }))) },
-        { id: 'polo_id', rotulo: 'Polo', valor: '', opcoes: [{ valor: '', rotulo: 'Escolha o macro-polo antes' }] });
-    }
-    abrirFormulario({
-      titulo: editando ? 'Editar pessoa' : 'Nova pessoa',
-      campos,
-      validar: v => validarPessoaLocal(v, !editando),
-      consultarServidor: async v => {
-        try { await api(editando ? 'pessoas.editar' : 'pessoas.criar', Object.assign(cpfBase(v), { somente_validar: true })); return {}; }
-        catch (e) { return e.codigo === 'VALIDACAO' ? achatarDetalhes(e.detalhes) : {}; }
-      },
-      enviar: v => api(editando ? 'pessoas.editar' : 'pessoas.criar', cpfBase(v)),
-      aoAbrir: cs => {
-        if (editando) return;
-        cs.macropolo_id.inp.addEventListener('change', () => {
-          const lista = polos.filter(p => p.macropolo_id === cs.macropolo_id.inp.value);
-          cs.polo_id.inp.replaceChildren(h('option', { value: '' }, cs.macropolo_id.inp.value ? 'Escolha…' : 'Escolha o macro-polo antes'),
-            ...lista.map(p => h('option', { value: p.id }, p.nome)));
-          cs.polo_id.inp.value = '';
-        });
-      },
-      aoSalvar: r => {
-        aviso(editando
-          ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Cadastro atualizado.')
-          : 'Pessoa cadastrada: ' + r.pessoa.nome + ' (' + (r.perfis || []).join(', ') + ').');
-        (r.avisos || []).forEach(a => aviso(a, 'atencao', 9000));
-        carregarPessoas();
-      },
-      meta: editando ? `Última alteração: ${fmtData(pessoa.alterado_em)} por ${pessoa.alterado_por || '—'}` : null,
-      foco: editando ? 'nome' : 'cpf'
-    });
   }
 
   // ------------------------------------------------- Polos e municípios
