@@ -75,6 +75,8 @@
   .barra select { padding: 9px 12px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
   .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
   .rolagem { overflow-x: auto; }
+  .grupo-caixas { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0; }
+  .caixa-opcao { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; cursor: pointer; }
   tr.marcada td { background: #eef5ff; }
   .txt-erro { color: var(--erro); }
   table { width: 100%; border-collapse: collapse; min-width: 720px; }
@@ -446,8 +448,19 @@
 
   function criarCampo(def) {
     const base = { id: 'f-' + def.id, name: def.id, 'aria-describedby': 'e-' + def.id };
-    let inp;
-    if (def.opcoes) {
+    let inp, grupo = null;
+    if (def.caixas) {
+      inp = h('input', Object.assign({ type: 'hidden', value: def.valor || '' }, base));
+      const marcados = new Set(String(def.valor || '').split(',').filter(Boolean));
+      const boxes = def.caixas.map(c => h('label', { class: 'caixa-opcao' },
+        h('input', { type: 'checkbox', value: c.valor, checked: marcados.has(c.valor), onchange: ev => {
+          if (ev.target.checked) marcados.add(c.valor); else marcados.delete(c.valor);
+          inp.value = def.caixas.map(x => x.valor).filter(x => marcados.has(x)).join(',');
+          inp.dispatchEvent(new Event('input'));
+        } }), ' ' + c.rotulo));
+      grupo = h('div', { class: 'grupo-caixas', role: 'group', 'aria-label': def.rotulo }, boxes);
+      inp.focus = () => { const p = grupo.querySelector('input'); if (p) p.focus(); };
+    } else if (def.opcoes) {
       inp = h('select', base, def.opcoes.map(o => h('option', { value: o.valor }, o.rotulo)));
       inp.value = def.valor || '';
     } else {
@@ -455,7 +468,7 @@
     }
     const err = h('div', { id: 'e-' + def.id, class: 'erro-campo', role: 'alert' });
     return { def, inp, err,
-      el: h('div', { class: 'campo' }, h('label', { for: 'f-' + def.id }, def.rotulo), inp,
+      el: h('div', { class: 'campo' }, h('label', { for: 'f-' + def.id }, def.rotulo), inp, grupo,
         def.dica ? h('div', { class: 'dica' }, def.dica) : null, err) };
   }
 
@@ -511,8 +524,18 @@
       erroGeral.textContent = '';
       const v = valores();
       const locais = op.validar(v);
-      mostrarErros(locais);
-      if (Object.keys(locais).length) return;
+      if (Object.keys(locais).length) {
+        // Junta aos erros locais os que só o servidor sabe (ex.: CPF já cadastrado), para mostrar tudo de uma vez.
+        let todos = locais;
+        if (op.consultarServidor) {
+          salvar.disabled = true;
+          try { todos = Object.assign({}, await op.consultarServidor(v), locais); } catch (e) { todos = locais; }
+          salvar.disabled = false;
+        }
+        mostrarErros(todos);
+        return;
+      }
+      mostrarErros({});
 
       enviando = true; salvar.disabled = true; salvar.textContent = 'Salvando…';
       try {
@@ -533,6 +556,7 @@
     });
 
     dlg.replaceChildren(form);
+    if (op.aoAbrir) op.aoAbrir(campos);
     dlg.showModal();
     (campos[op.foco] || campos[ordem[0]]).inp.focus();
   }
@@ -1354,38 +1378,79 @@
   }
 
   /** Mesma biblioteca do servidor (validacao.js). */
-  function validarPessoaLocal(v) {
+  const PERFIS_CADASTRO = [{ valor: 'articulador', rotulo: 'Articulador' }, { valor: 'FE', rotulo: 'FE' }, { valor: 'FM', rotulo: 'FM' }, { valor: 'cursista', rotulo: 'Cursista' }];
+  const perfisDe = v => String(v.perfis || '').split(',').filter(Boolean);
+
+  function validarPessoaLocal(v, criacao) {
     const erros = {};
     const rc = Validacao.validarCpf(v.cpf), rn = Validacao.validarNome(v.nome), re = Validacao.validarEmail(v.email);
     if (!rc.ok) erros.cpf = rc.erros[0];
     if (!rn.ok) erros.nome = rn.erros[0];
     if (!re.ok) erros.email = re.erros[0];
-    if (String(v.data_nascimento || '').trim() !== '') {
+    const vazia = String(v.data_nascimento || '').trim() === '';
+    if (!vazia) {
       const rd = Validacao.validarDataNascimento(v.data_nascimento);
       if (!rd.ok) erros.data_nascimento = rd.erros[0];
+    }
+    if (criacao) {
+      const perfis = perfisDe(v);
+      if (perfis.length === 0) erros.perfis = 'Escolha ao menos um perfil.';
+      if (!v.macropolo_id) erros.macropolo_id = 'Escolha o macro-polo.';
+      if (!v.polo_id) erros.polo_id = 'Escolha o polo.';
+      if (vazia && perfis.some(p => p !== 'articulador')) erros.data_nascimento = 'Data de nascimento obrigatória para FE, FM e cursista.';
     }
     return erros;
   }
 
-  function formPessoa(pessoa) {
+  const achatarDetalhes = d => { const o = {}; Object.keys(d || {}).forEach(k => { o[k] = [].concat(d[k])[0]; }); return o; };
+
+  async function formPessoa(pessoa) {
     const editando = !!pessoa;
+    let macros = [], polos = [];
+    if (!editando) {
+      try {
+        const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
+        macros = m.itens; polos = p.itens;
+      } catch (e) { if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível carregar macro-polos e polos.', 'erro'); return; }
+    }
+    const cpfBase = v => Object.assign({}, v, editando ? { id: pessoa.id } : { perfis: perfisDe(v) });
+    const campos = [
+      { id: 'cpf', rotulo: 'CPF', valor: editando ? pessoa.cpf : '', mascara: mascaraCpf,
+        props: { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14' } },
+      { id: 'nome', rotulo: 'Nome completo', valor: editando ? pessoa.nome : '', dica: 'Sem abreviações: use o nome por extenso.' },
+      { id: 'email', rotulo: 'E-mail', valor: editando ? pessoa.email : '', props: { inputmode: 'email' } },
+      { id: 'data_nascimento', rotulo: 'Data de nascimento', valor: editando ? (pessoa.data_nascimento || '') : '', mascara: mascaraData,
+        dica: 'dd/mm/aaaa. Obrigatória para FE, FM e cursista (conferência do nome na Receita Federal).',
+        props: { inputmode: 'numeric', placeholder: 'dd/mm/aaaa', maxlength: '10' } }
+    ];
+    if (!editando) {
+      campos.push(
+        { id: 'perfis', rotulo: 'Perfis', caixas: PERFIS_CADASTRO, valor: '', dica: 'Escolha um ou mais. FM e cursista são ligados à FM/FE depois, em Vinculações.' },
+        { id: 'macropolo_id', rotulo: 'Macro-polo', valor: '', opcoes: [{ valor: '', rotulo: 'Escolha…' }].concat(macros.map(m => ({ valor: m.id, rotulo: m.nome }))) },
+        { id: 'polo_id', rotulo: 'Polo', valor: '', opcoes: [{ valor: '', rotulo: 'Escolha o macro-polo antes' }] });
+    }
     abrirFormulario({
       titulo: editando ? 'Editar pessoa' : 'Nova pessoa',
-      campos: [
-        { id: 'cpf', rotulo: 'CPF', valor: editando ? pessoa.cpf : '', mascara: mascaraCpf,
-          props: { inputmode: 'numeric', placeholder: '000.000.000-00', maxlength: '14' } },
-        { id: 'nome', rotulo: 'Nome completo', valor: editando ? pessoa.nome : '', dica: 'Sem abreviações: use o nome por extenso.' },
-        { id: 'email', rotulo: 'E-mail', valor: editando ? pessoa.email : '', props: { inputmode: 'email' } },
-        { id: 'data_nascimento', rotulo: 'Data de nascimento', valor: editando ? (pessoa.data_nascimento || '') : '', mascara: mascaraData,
-          dica: 'dd/mm/aaaa. Obrigatória para FE, FM e cursista (conferência do nome na Receita Federal).',
-          props: { inputmode: 'numeric', placeholder: 'dd/mm/aaaa', maxlength: '10' } }
-      ],
-      validar: validarPessoaLocal,
-      enviar: v => api(editando ? 'pessoas.editar' : 'pessoas.criar', editando ? Object.assign({ id: pessoa.id }, v) : v),
+      campos,
+      validar: v => validarPessoaLocal(v, !editando),
+      consultarServidor: async v => {
+        try { await api(editando ? 'pessoas.editar' : 'pessoas.criar', Object.assign(cpfBase(v), { somente_validar: true })); return {}; }
+        catch (e) { return e.codigo === 'VALIDACAO' ? achatarDetalhes(e.detalhes) : {}; }
+      },
+      enviar: v => api(editando ? 'pessoas.editar' : 'pessoas.criar', cpfBase(v)),
+      aoAbrir: cs => {
+        if (editando) return;
+        cs.macropolo_id.inp.addEventListener('change', () => {
+          const lista = polos.filter(p => p.macropolo_id === cs.macropolo_id.inp.value);
+          cs.polo_id.inp.replaceChildren(h('option', { value: '' }, cs.macropolo_id.inp.value ? 'Escolha…' : 'Escolha o macro-polo antes'),
+            ...lista.map(p => h('option', { value: p.id }, p.nome)));
+          cs.polo_id.inp.value = '';
+        });
+      },
       aoSalvar: r => {
         aviso(editando
           ? (r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Cadastro atualizado.')
-          : 'Pessoa cadastrada: ' + r.pessoa.nome + '.');
+          : 'Pessoa cadastrada: ' + r.pessoa.nome + ' (' + (r.perfis || []).join(', ') + ').');
         (r.avisos || []).forEach(a => aviso(a, 'atencao', 9000));
         carregarPessoas();
       },
