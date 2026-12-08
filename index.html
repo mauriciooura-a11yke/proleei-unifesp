@@ -102,6 +102,23 @@
   .aba:hover { color: var(--texto); }
   .aba[aria-selected="true"] { color: var(--cor); border-bottom-color: var(--cor); }
   .barra .espaco { flex: 1; }
+  .papel { display: inline-block; font-size: .78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #e3edf8; color: #1d4e7a; margin: 0 4px 4px 0; white-space: nowrap; }
+  .papel.inativo { background: #eceff2; color: #6a7681; text-decoration: line-through; }
+  .item-papel { border: 1px solid var(--borda, #d6dce2); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .item-papel.inativo { opacity: .65; }
+  .item-papel .info { flex: 1; min-width: 220px; }
+  .item-papel .info .detalhe { color: var(--suave, #55616c); font-size: .92rem; margin-top: 4px; overflow-wrap: anywhere; }
+  .item-papel .acoes-papel { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: #e3edf8; color: #1d4e7a; border-radius: 999px; padding: 3px 4px 3px 10px; font-size: .9rem; }
+  .chip button { border: 0; background: transparent; cursor: pointer; font-size: 1rem; line-height: 1; padding: 2px 6px; border-radius: 999px; color: inherit; }
+  .chip button:hover { background: rgba(0,0,0,.1); }
+  .opcoes { border: 1px solid #c4ccd4; border-radius: 8px; margin-top: 4px; max-height: 190px; overflow: auto; }
+  .opcoes button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eef1f4; background: #fff; padding: 8px 12px; font: inherit; cursor: pointer; }
+  .opcoes button:last-child { border-bottom: 0; }
+  .opcoes button:hover, .opcoes button:focus-visible { background: #eef5ff; }
+  .opcoes .vazio { padding: 8px 12px; color: #6a7681; }
+  .escolhido { background: #eef5ff; border: 1px solid #c7dcf7; border-radius: 8px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
   .faixa-info { background: var(--aviso-fundo); color: var(--aviso); border: 1px solid #f0dca0; border-radius: 8px; padding: 8px 14px; margin-bottom: 12px; }
   .faixa-sel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #eef5ff; border: 1px solid #c7dcf7; border-radius: 8px; padding: 8px 14px; margin-bottom: 12px; }
   .faixa-sel .espaco { flex: 1; }
@@ -113,6 +130,7 @@
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(480px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); color: var(--texto); }
   dialog::backdrop { background: rgba(20, 30, 40, .5); }
   dialog form, dialog .conteudo { padding: 22px 24px; }
+  dialog.largo { width: min(720px, 96vw); }
   dialog h2 { margin: 0 0 14px; font-size: 1.2rem; }
   dialog p { margin: 0 0 12px; }
   .campo { margin-bottom: 14px; }
@@ -184,6 +202,7 @@
 <div id="avisos" aria-live="polite"></div>
 <dialog id="dlg-form" aria-labelledby="dlg-form-titulo"></dialog>
 <dialog id="dlg-confirma" aria-labelledby="dlg-confirma-titulo"></dialog>
+<dialog id="dlg-papeis" class="largo" aria-labelledby="dlg-papeis-titulo"></dialog>
 
 <script src="validacao.js"></script>
 <script>
@@ -545,6 +564,217 @@
           dica: dicaInativar, botao: 'Inativar', executar: () => alterarAtivo(acao, item, 'NAO', aposSucesso) }) }, 'Inativar');
   }
 
+
+  // -------------------------------------------------------------- Papéis (vínculos) da pessoa
+  const ROTULO_PAPEL = { articulador: 'Articulador', FE: 'FE', FM: 'FM', cursista: 'Cursista' };
+  const ORDEM_PAPEIS = ['articulador', 'FE', 'FM', 'cursista'];
+
+  function detalheVinculo(v) {
+    const partes = [];
+    if (v.papel === 'articulador') partes.push('Municípios: ' + (v.municipios.map(m => m.nome).join(', ') || '—'));
+    if (v.papel === 'FE') partes.push('Polo: ' + (v.polo ? `${v.polo.nome} (${v.polo.macropolo_nome})` : '—'));
+    if (v.papel === 'FM') partes.push('FE: ' + (v.fe ? v.fe.nome : '—'), 'Articulador: ' + (v.articulador ? v.articulador.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'));
+    if (v.papel === 'cursista') partes.push('FM: ' + (v.fm ? v.fm.nome : '—'), 'Município: ' + (v.municipio ? v.municipio.nome : '—'), 'Articulador: ' + (v.articulador ? v.articulador.nome : '—'));
+    return partes.join(' · ');
+  }
+
+  async function abrirPapeis(pessoa) {
+    const dlg = $('#dlg-papeis');
+    let vinculos = [];
+    const fechar = () => { dlg.close(); carregarPessoas(); };
+
+    async function recarregar() {
+      dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado' }, 'Carregando…')));
+      if (!dlg.open) dlg.showModal();
+      try {
+        vinculos = (await api('vinculos.listar', { pessoa_id: pessoa.id, porPagina: 50 })).itens;
+      } catch (e) {
+        dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível carregar os papéis.'),
+          h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Fechar'))));
+        return;
+      }
+      desenharLista();
+    }
+
+    function desenharLista(msgErro) {
+      const tem = vinculos.map(v => v.papel);
+      const faltam = ORDEM_PAPEIS.filter(p => !tem.includes(p));
+      const erro = h('div', { class: 'erro-geral', role: 'alert' }, msgErro || '');
+      const itens = vinculos.length === 0
+        ? [h('p', { class: 'dica', id: 'papeis-vazio' }, 'Esta pessoa ainda não tem nenhum papel.')]
+        : vinculos.map(v => h('div', { class: 'item-papel' + (v.ativo === 'NAO' ? ' inativo' : ''), 'data-papel': v.papel },
+            h('div', { class: 'info' }, h('span', { class: 'papel' + (v.ativo === 'NAO' ? ' inativo' : '') }, ROTULO_PAPEL[v.papel]),
+              v.ativo === 'NAO' ? h('span', { class: 'dica' }, ' inativo') : null,
+              h('div', { class: 'detalhe' }, detalheVinculo(v))),
+            h('div', { class: 'acoes-papel' },
+              h('button', { class: 'btn mini', type: 'button', onclick: () => desenharForm(v) }, 'Editar'),
+              v.ativo === 'NAO'
+                ? h('button', { class: 'btn mini', type: 'button', onclick: () => mudarAtivo(v, 'SIM') }, 'Reativar')
+                : h('button', { class: 'btn mini', type: 'button', onclick: () => mudarAtivo(v, 'NAO') }, 'Inativar'))));
+      dlg.replaceChildren(h('div', { class: 'conteudo' },
+        h('h2', { id: 'dlg-papeis-titulo' }, 'Papéis de ' + pessoa.nome),
+        h('div', { class: 'dica', style: 'margin-bottom:12px' }, pessoa.cpf),
+        pessoa.ativo === 'NAO' ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar novos papéis.') : null,
+        erro, itens,
+        h('div', { class: 'rodape-janela' },
+          h('button', { class: 'btn', type: 'button', id: 'btn-fechar-papeis', onclick: fechar }, 'Fechar'),
+          h('button', { class: 'btn primario', type: 'button', id: 'btn-add-papel', disabled: faltam.length === 0 || pessoa.ativo === 'NAO',
+            onclick: () => desenharForm(null, faltam) }, '+ Adicionar papel'))));
+    }
+
+    async function mudarAtivo(v, ativo) {
+      try {
+        await api('vinculos.ativo', { id: v.id, ativo: ativo });
+        aviso(ativo === 'SIM' ? 'Papel reativado.' : 'Papel inativado.');
+        await recarregar();
+      } catch (e) {
+        if (e.codigo !== 'TOKEN') desenharLista(e.erro || 'Não foi possível alterar.');
+      }
+    }
+
+    function desenharForm(atual, faltam) {
+      const editando = !!atual;
+      const selPapel = h('select', { id: 'p-papel', 'aria-label': 'Papel', disabled: editando },
+        (editando ? [atual.papel] : faltam).map(p => h('option', { value: p }, ROTULO_PAPEL[p])));
+      const bloco = h('div', { id: 'p-bloco' });
+      const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
+      const erros = {};
+      let campos = {};                       // papel atual -> { coletar(), erros }
+
+      const errCampo = id => { const d = h('div', { class: 'erro-campo', id: 'pe-' + id, role: 'alert' }); erros[id] = d; return d; };
+      const mostrarErros = det => {
+        Object.keys(erros).forEach(k => { erros[k].textContent = ''; });
+        Object.keys(det || {}).forEach(k => { if (erros[k]) erros[k].textContent = [].concat(det[k])[0]; else erroGeral.textContent = [].concat(det[k])[0]; });
+      };
+
+      const limparErro = id => { if (erros[id]) erros[id].textContent = ''; };
+      function montarBloco() {
+        const papel = selPapel.value;
+        Object.keys(erros).forEach(k => delete erros[k]);
+        campos = {};
+        if (papel === 'articulador') {
+          const sel = new Map((editando ? atual.municipios : []).map(m => [m.id, m.nome]));
+          const chips = h('div', { class: 'chips', id: 'p-chips' });
+          const redesenharChips = () => chips.replaceChildren(...Array.from(sel, ([id, nome]) =>
+            h('span', { class: 'chip', 'data-id': id }, nome, h('button', { type: 'button', 'aria-label': 'Remover ' + nome, onclick: () => { sel.delete(id); redesenharChips(); } }, '×'))));
+          redesenharChips();
+          const busca = seletorBusca({
+            id: 'municipios_ids', placeholder: 'Buscar município para adicionar…',
+            buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens
+              .map(m => ({ id: m.id, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : ''), nome: m.nome })),
+            aoEscolher: o => { sel.set(o.id, o.nome); redesenharChips(); }
+          });
+          bloco.replaceChildren(h('div', { class: 'campo' }, h('label', {}, 'Municípios do articulador'), chips, busca.el, errCampo('municipios_ids')));
+          campos.coletar = () => ({ municipios_ids: Array.from(sel.keys()) });
+        } else if (papel === 'FE') {
+          const selPolo = h('select', { id: 'p-polo', onchange: () => limparErro('polo_id') }, h('option', { value: '' }, 'Carregando…'));
+          bloco.replaceChildren(h('div', { class: 'campo' }, h('label', { for: 'p-polo' }, 'Polo da FE'), selPolo, errCampo('polo_id')));
+          api('polos.listar', { ativo: 'SIM' }).then(r => {
+            const ops = r.itens.map(p => ({ id: p.id, rotulo: `${p.nome} (${p.macropolo_nome})` }));
+            if (editando && atual.polo && !ops.some(o => o.id === atual.polo.id)) ops.push({ id: atual.polo.id, rotulo: atual.polo.nome + ' (inativo)' });
+            selPolo.replaceChildren(h('option', { value: '' }, 'Selecione o polo…'), ...ops.map(o => h('option', { value: o.id }, o.rotulo)));
+            selPolo.value = editando && atual.polo ? atual.polo.id : '';
+          }).catch(() => { selPolo.replaceChildren(h('option', { value: '' }, 'Não foi possível carregar os polos')); });
+          campos.coletar = () => ({ polo_id: selPolo.value });
+        } else if (papel === 'FM') {
+          const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: editando ? atual.fe : null, erro: errCampo('fe_vinculo_id') });
+          const selMun = h('select', { id: 'p-municipio', onchange: () => limparErro('municipio_id') }, h('option', { value: '' }, 'Escolha antes o articulador'));
+          const atualizarMunicipios = (art, manter) => {
+            const ops = art ? art.municipios : [];
+            selMun.replaceChildren(h('option', { value: '' }, art ? 'Selecione o município…' : 'Escolha antes o articulador'),
+              ...ops.map(m => h('option', { value: m.id }, m.nome)));
+            if (manter && ops.some(m => m.id === manter)) selMun.value = manter;
+          };
+          const sArt = seletorVinculo({ id: 'articulador_vinculo_id', rotulo: 'Articulador da FM', papel: 'articulador',
+            inicial: editando ? atual.articulador : null, erro: errCampo('articulador_vinculo_id'),
+            aoMudar: v => atualizarMunicipios(v, null) });
+          if (editando && atual.articulador) {
+            api('vinculos.buscar', { papel: 'articulador', busca: atual.articulador.nome }).then(r => {
+              const art = r.itens.find(x => x.id === atual.articulador.id);
+              if (art) atualizarMunicipios(art, atual.municipio ? atual.municipio.id : null);
+            });
+          }
+          bloco.replaceChildren(sFE.el, sArt.el,
+            h('div', { class: 'campo' }, h('label', { for: 'p-municipio' }, 'Município da FM'), selMun, errCampo('municipio_id')));
+          campos.coletar = () => ({ fe_vinculo_id: sFE.valor(), articulador_vinculo_id: sArt.valor(), municipio_id: selMun.value });
+        } else if (papel === 'cursista') {
+          const sFM = seletorVinculo({ id: 'fm_vinculo_id', rotulo: 'FM da cursista', papel: 'FM', inicial: editando ? atual.fm : null,
+            erro: errCampo('fm_vinculo_id'), extra: v => [v.municipio ? v.municipio.nome : '', v.articulador ? 'art. ' + v.articulador.nome : ''].filter(Boolean).join(' · ') });
+          bloco.replaceChildren(sFM.el, h('div', { class: 'dica' }, 'O município, o articulador e a FE da cursista vêm da FM escolhida.'));
+          campos.coletar = () => ({ fm_vinculo_id: sFM.valor() });
+        }
+      }
+
+      const salvar = h('button', { class: 'btn primario', type: 'button', id: 'btn-salvar-papel' }, 'Salvar');
+      salvar.addEventListener('click', async () => {
+        erroGeral.textContent = ''; mostrarErros({});
+        salvar.disabled = true; salvar.textContent = 'Salvando…';
+        try {
+          const dados = campos.coletar();
+          if (editando) await api('vinculos.editar', Object.assign({ id: atual.id }, dados));
+          else await api('vinculos.criar', Object.assign({ pessoa_id: pessoa.id, papel: selPapel.value }, dados));
+          aviso(editando ? 'Papel atualizado.' : 'Papel adicionado: ' + ROTULO_PAPEL[selPapel.value] + '.');
+          await recarregar();
+        } catch (e) {
+          if (e.codigo === 'VALIDACAO' && e.detalhes) mostrarErros(e.detalhes);
+          else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível salvar.';
+          salvar.disabled = false; salvar.textContent = 'Salvar';
+        }
+      });
+
+      selPapel.addEventListener('change', montarBloco);
+      montarBloco();
+      dlg.replaceChildren(h('div', { class: 'conteudo' },
+        h('h2', { id: 'dlg-papeis-titulo' }, (editando ? 'Editar papel — ' : 'Novo papel — ') + pessoa.nome),
+        h('div', { class: 'campo' }, h('label', { for: 'p-papel' }, 'Papel'), selPapel),
+        bloco, erroGeral,
+        h('div', { class: 'rodape-janela' },
+          h('button', { class: 'btn', type: 'button', id: 'btn-voltar-papeis', onclick: desenharLista.bind(null, '') }, 'Voltar'), salvar)));
+    }
+
+    /** Caixa de busca com lista de resultados clicáveis. buscar(texto) -> [{id, rotulo}] */
+    function seletorBusca(o) {
+      const entrada = h('input', { type: 'search', id: 'busca-' + o.id, placeholder: o.placeholder, autocomplete: 'off', 'aria-label': o.placeholder });
+      const lista = h('div', { class: 'opcoes', id: 'opcoes-' + o.id, hidden: true });
+      let seq = 0;
+      const pesquisar = async () => {
+        const mine = ++seq;
+        let itens;
+        try { itens = await o.buscar(entrada.value.trim()); } catch (e) { if (e.codigo !== 'TOKEN') { lista.hidden = false; lista.replaceChildren(h('div', { class: 'vazio' }, e.erro || 'Erro na busca.')); } return; }
+        if (mine !== seq) return;               // resposta antiga
+        lista.hidden = false;
+        lista.replaceChildren(...(itens.length ? itens.map(i => h('button', { type: 'button', class: 'opcao', onclick: () => { o.aoEscolher(i); entrada.value = ''; lista.hidden = true; } }, i.rotulo))
+          : [h('div', { class: 'vazio' }, 'Nada encontrado.')]));
+      };
+      entrada.addEventListener('input', debounce(pesquisar, 300));
+      entrada.addEventListener('focus', () => { if (lista.hidden) pesquisar(); });
+      return { el: h('div', {}, entrada, lista) };
+    }
+
+    /** Seletor de um vínculo ativo de um papel (mostra o escolhido e permite trocar). */
+    function seletorVinculo(o) {
+      let escolhido = o.inicial ? { id: o.inicial.id, nome: o.inicial.nome, cpf: o.inicial.cpf } : null;
+      const area = h('div', { id: 'sel-' + o.id });
+      const desenhar = () => {
+        if (escolhido) {
+          area.replaceChildren(h('div', { class: 'escolhido', 'data-id': escolhido.id }, h('span', {}, escolhido.nome + (escolhido.cpf ? ' — ' + escolhido.cpf : '')),
+            h('button', { class: 'btn mini', type: 'button', onclick: () => { escolhido = null; desenhar(); if (o.aoMudar) o.aoMudar(null); } }, 'Trocar')));
+        } else {
+          const b = seletorBusca({ id: o.id, placeholder: 'Buscar ' + o.papel + ' por nome ou CPF…',
+            buscar: async t => (await api('vinculos.buscar', { papel: o.papel, busca: t })).itens.map(v => ({
+              id: v.id, nome: v.pessoa_nome, cpf: v.pessoa_cpf, vinculo: v,
+              rotulo: v.pessoa_nome + ' — ' + v.pessoa_cpf + (o.extra ? (o.extra(v) ? ' · ' + o.extra(v) : '') : (v.papel === 'articulador' ? ' · ' + v.municipios.map(m => m.nome).join(', ') : '')) })),
+            aoEscolher: i => { escolhido = { id: i.id, nome: i.nome, cpf: i.cpf }; desenhar(); if (o.aoMudar) o.aoMudar(i.vinculo); } });
+          area.replaceChildren(b.el);
+        }
+      };
+      desenhar();
+      return { el: h('div', { class: 'campo' }, h('label', {}, o.rotulo), area, o.erro), valor: () => (escolhido ? escolhido.id : '') };
+    }
+
+    await recarregar();
+  }
+
   // -------------------------------------------------------------- Pessoas
   const P = { busca: '', ativo: 'SIM', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
 
@@ -555,7 +785,7 @@
       oninput: debounce(ev => { P.busca = ev.target.value; P.pagina = 1; carregarPessoas(); }, 350)
     });
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Os papéis (articulador, FE, FM, cursista) são definidos nos vínculos.',
+      cabecalhoPagina('Pessoas', 'Cadastro único de pessoas. Use o botão Papéis de cada pessoa para definir se ela é articulador, FE, FM ou cursista.',
         h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => formPessoa(null) }, '+ Nova pessoa')),
       h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
       h('div', { class: 'cartao', id: 'lista' }));
@@ -566,7 +796,7 @@
     return carregarLista(P,
       () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, pagina: P.pagina, porPagina: P.porPagina }),
       () => desenharCaixa(P, {
-        colunas: ['Nome', 'CPF', 'E-mail', 'Situação', 'Última alteração', ''],
+        colunas: ['Nome', 'CPF', 'E-mail', 'Papéis', 'Situação', 'Última alteração', ''],
         vazio: 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',
         semResultado: 'Nenhuma pessoa encontrada com esses filtros.',
         filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM',
@@ -576,9 +806,11 @@
           h('td', { class: 'nome' }, p.nome),
           h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, p.cpf),
           h('td', { 'data-rotulo': 'E-mail' }, p.email),
+          h('td', { 'data-rotulo': 'Papéis', class: 'papeis' }, (p.papeis || []).length ? p.papeis.map(x => h('span', { class: 'papel' }, ROTULO_PAPEL[x] || x)) : h('span', { class: 'dica' }, '—')),
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
           celulaAlteracao(p),
           h('td', { class: 'acoes' },
+            h('button', { class: 'btn mini', type: 'button', onclick: () => abrirPapeis(p) }, 'Papéis'),
             h('button', { class: 'btn mini', type: 'button', onclick: () => formPessoa(p) }, 'Editar'),
             botoesAtivo('pessoas.ativo', p, carregarPessoas, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.', true)))
       }));
