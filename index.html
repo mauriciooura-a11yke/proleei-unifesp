@@ -75,6 +75,7 @@
   .barra select { padding: 9px 12px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
   .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
   .rolagem { overflow-x: auto; }
+  tr.marcada td { background: #eef5ff; }
   .txt-erro { color: var(--erro); }
   table { width: 100%; border-collapse: collapse; min-width: 720px; }
   th { text-align: left; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--suave);
@@ -326,11 +327,12 @@
   const ITENS_MENU = [
     { id: 'pessoas', rotulo: 'Pessoas' },
     { id: 'locais', rotulo: 'Polos e municípios' },
+    { id: 'vinculacoes', rotulo: 'Vinculações' },
     { rotulo: 'Turmas', breve: true },
     { id: 'lote', rotulo: 'Importação em lote' },
     { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote() };
+  const TELAS = { pessoas: () => abrirPessoas(), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes() };
 
   function desenharMenu(atual) {
     $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
@@ -755,6 +757,285 @@
                 h('td', { 'data-rotulo': 'Mensagens' }, x.erros.concat(x.avisos).join(' · ')))))))
           : null,
         problemas.length > 500 ? h('p', { class: 'dica' }, 'Mostrando 500 de ' + problemas.length + '. Baixe o relatório para ver todas.') : null));
+  }
+
+
+  // ------------------------------------------------------- Vinculações em lote
+  const VINC_PAPEIS = {
+    cursista: { rotulo: 'Cursistas → FM', plural: 'cursistas', destino: 'FM', destinoRotulo: 'FM', colunas: ['cpf_cursista', 'cpf_fm'], campo: 'FM' },
+    FM: { rotulo: 'FMs → FE', plural: 'FMs', destino: 'FE', destinoRotulo: 'FE', colunas: ['cpf_fm', 'cpf_fe', 'municipio'], campo: 'FE' }
+  };
+  const VINC_SINONIMOS = { cpf_cursista: ['cpf_cursista', 'cpf cursista', 'cpf_do_cursista'], cpf_fm: ['cpf_fm', 'cpf fm', 'cpf_da_fm'], cpf_fe: ['cpf_fe', 'cpf fe', 'cpf_da_fe'], municipio: ['municipio', 'município'] };
+  const VT_ = { aba: 'atribuir', papel: 'cursista', busca: '', macropolo_id: '', polo_id: '', situacao: 'sem', pagina: 1, porPagina: 25,
+    dados: null, carregando: false, seq: 0, sel: new Set(), selTodos: false, macros: [], polos: [], destino: '', reatribuir: false, verificado: null,
+    sub: { papel: 'FM', origem: '', destino: '', inativar: true, verificado: null },
+    plan: { papel: 'cursista', reatribuir: false, verificado: null, ocupado: false } };
+
+  /** Seletor de um vínculo ativo (FM ou FE): busca por nome ou CPF, mostra o escolhido e permite trocar. */
+  function seletorDeVinculo(o) {
+    let escolhido = null;
+    const area = h('div', { id: 'sel-' + o.id });
+    const desenhar = () => {
+      if (escolhido) {
+        area.replaceChildren(h('div', { class: 'escolhido', 'data-id': escolhido.id }, h('span', {}, escolhido.nome + ' — ' + escolhido.cpf),
+          h('button', { class: 'btn mini', type: 'button', onclick: () => { escolhido = null; desenhar(); o.aoMudar(''); } }, 'Trocar')));
+        return;
+      }
+      const entrada = h('input', { type: 'search', id: 'busca-' + o.id, placeholder: 'Buscar ' + o.papel + ' por nome ou CPF…', autocomplete: 'off', 'aria-label': 'Buscar ' + o.papel });
+      const lista = h('div', { class: 'opcoes', id: 'opcoes-' + o.id, hidden: true });
+      let seq = 0;
+      const pesquisar = async () => {
+        const mine = ++seq;
+        let r;
+        try { r = await api('vinculos.buscar', { papel: o.papel, busca: entrada.value.trim() }); } catch (e) { return; }
+        if (mine !== seq) return;
+        lista.hidden = false;
+        lista.replaceChildren(...(r.itens.length ? r.itens.map(v => h('button', { type: 'button', class: 'opcao',
+          onclick: () => { escolhido = { id: v.id, nome: v.pessoa_nome, cpf: v.pessoa_cpf }; desenhar(); o.aoMudar(v.id); } },
+          v.pessoa_nome + ' — ' + v.pessoa_cpf + (v.polo ? ' · ' + v.polo.nome : '') + (v.municipio ? ' · ' + v.municipio.nome : ''))) : [h('div', { class: 'vazio' }, 'Nada encontrado.')]));
+      };
+      entrada.addEventListener('input', debounce(pesquisar, 300));
+      entrada.addEventListener('focus', () => { if (lista.hidden) pesquisar(); });
+      area.replaceChildren(entrada, lista);
+    };
+    desenhar();
+    return { el: h('div', { class: 'campo' }, h('label', {}, o.rotulo), area) };
+  }
+
+  async function abrirVinculacoes() {
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Vinculações', 'Ligue cursistas às FMs e FMs às FEs, em lote, e troque quem saiu do projeto. Cada pessoa mantém o mesmo CPF; só o vínculo muda.'),
+      h('div', { class: 'abas', role: 'tablist' }, [['atribuir', 'Atribuir'], ['substituir', 'Substituir FM/FE'], ['planilha', 'Planilha']].map(([id, rotulo]) =>
+        h('button', { type: 'button', role: 'tab', id: 'vaba-' + id, class: 'aba', 'aria-selected': VT_.aba === id ? 'true' : 'false',
+          onclick: () => { VT_.aba = id; abrirVinculacoes(); } }, rotulo))),
+      h('div', { id: 'vinc-painel' }));
+    if (!VT_.macros.length) {
+      try {
+        const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
+        VT_.macros = m.itens; VT_.polos = p.itens;
+      } catch (e) { aviso(e.message || 'Não foi possível carregar os polos.', 'erro'); }
+    }
+    if (VT_.aba === 'atribuir') desenharAtribuir();
+    else if (VT_.aba === 'substituir') desenharSubstituir();
+    else desenharPlanilhaVinc();
+  }
+
+  const csvDe = (linhas) => 'linha;situacao;nome;mensagens\n' + linhas.map(x => [x.linha, x.status, x.nome || '', x.erros.concat(x.avisos).join(' | ')].map(csvCampo).join(';')).join('\n') + '\n';
+
+  function desenharResultadoVinc(alvo, r, simular, dica) {
+    const res = r.resumo, rotulo = { alterado: 'Alterado', ja_atribuido: 'Sem mudança', erro: 'Erro' };
+    const problemas = r.linhas.filter(x => x.status !== 'alterado' || x.avisos.length);
+    alvo.replaceChildren(h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px', id: 'vinc-resumo' },
+      h('h2', { style: 'margin:0 0 8px;font-size:1.05rem' }, simular ? 'Resultado da verificação (nada foi gravado)' : 'Resultado'),
+      h('p', {}, res.recebidas + ' registros: ', h('strong', {}, res.alterados + (simular ? ' a alterar' : ' alterados')), ' · ',
+        (res.ja_estavam + res.ja_atribuidos) + ' sem mudança · ', h('strong', { class: res.com_erro ? 'txt-erro' : '' }, res.com_erro + ' com erro'), ' · ', res.com_aviso + ' com aviso'),
+      dica ? h('p', { class: 'dica' }, dica) : null,
+      problemas.length ? h('button', { class: 'btn mini', type: 'button', id: 'vinc-relatorio', onclick: () => baixarArquivo('relatorio-vinculacao.csv', csvDe(problemas)) }, 'Baixar relatório (CSV)') : null,
+      problemas.length ? h('div', { class: 'rolagem' }, h('table', { id: 'vinc-tabela-problemas' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Linha'), h('th', {}, 'Nome'), h('th', {}, 'Situação'), h('th', {}, 'Mensagens'))),
+        h('tbody', {}, ...problemas.slice(0, 300).map(x => h('tr', { class: x.status === 'erro' ? 'inativo' : '' },
+          h('td', { class: 'nome', 'data-rotulo': 'Linha' }, String(x.linha)), h('td', { 'data-rotulo': 'Nome' }, x.nome || '—'),
+          h('td', { 'data-rotulo': 'Situação' }, rotulo[x.status] || x.status), h('td', { 'data-rotulo': 'Mensagens' }, x.erros.concat(x.avisos).join(' · ')))))))
+        : null,
+      problemas.length > 300 ? h('p', { class: 'dica' }, 'Mostrando 300. Baixe o relatório para ver todos.') : null));
+  }
+
+  // ---- Aba Atribuir
+  function filtroVinc() {
+    return { papel: VT_.papel, busca: VT_.busca, macropolo_id: VT_.macropolo_id || undefined, polo_id: VT_.polo_id || undefined, situacao: VT_.situacao };
+  }
+
+  function desenharAtribuir() {
+    const cfg = VINC_PAPEIS[VT_.papel];
+    const polosDoMacro = VT_.polos.filter(p => !VT_.macropolo_id || p.macropolo_id === VT_.macropolo_id);
+    const busca = h('input', { type: 'search', id: 'vinc-busca', value: VT_.busca, placeholder: 'Nome, e-mail ou CPF', 'aria-label': 'Buscar', autocomplete: 'off' });
+    busca.addEventListener('input', debounce(() => { VT_.busca = busca.value; VT_.pagina = 1; reiniciarSelecao(); carregarVinc(); }, 300));
+    const sel = (id, rotulo, ops, valor, aoMudar) => h('label', {}, rotulo + ' ', h('select', { id, onchange: e => aoMudar(e.target.value) },
+      ...ops.map(([v, t]) => h('option', { value: v, selected: v === valor }, t))));
+    const destinoSel = seletorDeVinculo({ id: 'vd', papel: cfg.destino, rotulo: 'Atribuir a (' + cfg.destinoRotulo + ')', aoMudar: id => { VT_.destino = id; resetarVerificacaoVinc(); } });
+    $('#vinc-painel').replaceChildren(
+      h('div', { class: 'barra' },
+        sel('vinc-papel', 'Tipo', Object.keys(VINC_PAPEIS).map(k => [k, VINC_PAPEIS[k].rotulo]), VT_.papel, v => { VT_.papel = v; VT_.pagina = 1; VT_.destino = ''; reiniciarSelecao(); desenharAtribuir(); }),
+        busca,
+        sel('vinc-macro', 'Macro-polo', [['', 'Todos']].concat(VT_.macros.map(m => [m.id, m.nome])), VT_.macropolo_id, v => { VT_.macropolo_id = v; VT_.polo_id = ''; VT_.pagina = 1; reiniciarSelecao(); desenharAtribuir(); }),
+        sel('vinc-polo', 'Polo', [['', 'Todos']].concat(polosDoMacro.map(p => [p.id, p.nome])), VT_.polo_id, v => { VT_.polo_id = v; VT_.pagina = 1; reiniciarSelecao(); carregarVinc(); }),
+        sel('vinc-situacao', 'Situação', [['sem', 'Sem atribuição'], ['com', 'Com atribuição'], ['', 'Todos']], VT_.situacao, v => { VT_.situacao = v; VT_.pagina = 1; reiniciarSelecao(); carregarVinc(); })),
+      h('div', { class: 'cartao', id: 'vinc-lista' }),
+      h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px' },
+        h('p', { id: 'vinc-selecionados', class: 'dica' }),
+        destinoSel.el,
+        h('label', { class: 'dica' }, h('input', { type: 'checkbox', id: 'vinc-reatribuir', checked: VT_.reatribuir, onchange: e => { VT_.reatribuir = e.target.checked; resetarVerificacaoVinc(); } }),
+          ' Reatribuir quem já tem ' + cfg.destinoRotulo + ' (troca a atual)'),
+        h('div', { class: 'barra', style: 'margin-top:10px' },
+          h('button', { class: 'btn primario', type: 'button', id: 'vinc-verificar', onclick: () => executarAtribuicao(true) }, 'Verificar'),
+          h('button', { class: 'btn primario', type: 'button', id: 'vinc-aplicar', disabled: true, onclick: () => executarAtribuicao(false) }, 'Atribuir'))),
+      h('div', { id: 'vinc-saida', 'aria-live': 'polite' }));
+    carregarVinc();
+  }
+
+  function reiniciarSelecao() { VT_.sel = new Set(); VT_.selTodos = false; resetarVerificacaoVinc(); }
+  function resetarVerificacaoVinc() {
+    VT_.verificado = null;
+    const b = $('#vinc-aplicar'); if (b) b.disabled = true;
+    const s = $('#vinc-saida'); if (s) s.replaceChildren();
+    desenharSelecionados();
+  }
+  function desenharSelecionados() {
+    const el = $('#vinc-selecionados'); if (!el) return;
+    const total = VT_.dados ? VT_.dados.total : 0;
+    const n = VT_.selTodos ? total : VT_.sel.size;
+    el.textContent = n + ' selecionado(s)' + (VT_.selTodos ? ' (todos do filtro)' : '') + '. Escolha quem receberá e use Verificar antes de atribuir.';
+  }
+
+  async function carregarVinc() {
+    const mine = ++VT_.seq;
+    const caixa = $('#vinc-lista');
+    caixa.setAttribute('aria-busy', 'true');
+    let r;
+    try { r = await api('vinculacoes.listar', Object.assign(filtroVinc(), { pagina: VT_.pagina, porPagina: VT_.porPagina })); }
+    catch (e) { if (mine === VT_.seq) { caixa.replaceChildren(h('div', { class: 'vazio' }, e.erro || e.message || 'Erro ao carregar.')); caixa.setAttribute('aria-busy', 'false'); } return; }
+    if (mine !== VT_.seq) return;
+    VT_.dados = r;
+    desenharListaVinc();
+    caixa.setAttribute('aria-busy', 'false');
+  }
+
+  function desenharListaVinc() {
+    const r = VT_.dados, caixa = $('#vinc-lista'), cfg = VINC_PAPEIS[VT_.papel];
+    const paginas = Math.max(1, Math.ceil(r.total / r.porPagina));
+    const marcado = id => VT_.selTodos || VT_.sel.has(id);
+    const todosPagina = r.itens.length > 0 && r.itens.every(i => marcado(i.vinculo_id));
+    caixa.replaceChildren(
+      h('div', { class: 'barra', style: 'padding:10px 12px;margin:0;align-items:center' },
+        h('span', { id: 'vinc-contagem' }, r.total + ' ' + cfg.plural + ' no filtro · ' + r.sem_atribuicao + ' sem ' + cfg.destinoRotulo),
+        h('span', { class: 'espaco' }),
+        h('button', { class: 'btn mini', type: 'button', id: 'vinc-sel-pagina', onclick: () => { r.itens.forEach(i => (todosPagina ? VT_.sel.delete(i.vinculo_id) : VT_.sel.add(i.vinculo_id))); VT_.selTodos = false; resetarVerificacaoVinc(); desenharListaVinc(); } }, todosPagina ? 'Desmarcar a página' : 'Selecionar a página'),
+        r.total > r.itens.length ? h('button', { class: 'btn mini', type: 'button', id: 'vinc-sel-todos', onclick: () => { VT_.selTodos = true; resetarVerificacaoVinc(); desenharListaVinc(); } }, 'Selecionar todos os ' + r.total + ' do filtro') : null,
+        h('button', { class: 'btn mini', type: 'button', id: 'vinc-limpar', onclick: () => { reiniciarSelecao(); desenharListaVinc(); } }, 'Limpar seleção')),
+      r.itens.length === 0 ? h('div', { class: 'vazio', style: 'padding:16px' }, 'Nenhum registro com esses filtros.') :
+      h('div', { class: 'rolagem' }, h('table', { id: 'vinc-tabela' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Nome'), h('th', {}, 'CPF'), h('th', {}, 'Polo'), h('th', {}, 'Município'), h('th', {}, 'Atribuído a'))),
+        h('tbody', {}, ...r.itens.map(i => h('tr', { class: marcado(i.vinculo_id) ? 'marcada' : '' },
+          h('td', { 'data-rotulo': 'Selecionar' }, h('input', { type: 'checkbox', 'aria-label': 'Selecionar ' + i.nome, checked: marcado(i.vinculo_id), disabled: VT_.selTodos,
+            onchange: e => { if (e.target.checked) VT_.sel.add(i.vinculo_id); else VT_.sel.delete(i.vinculo_id); resetarVerificacaoVinc(); desenharListaVinc(); } })),
+          h('td', { class: 'nome', 'data-rotulo': 'Nome' }, i.nome),
+          h('td', { 'data-rotulo': 'CPF' }, i.cpf),
+          h('td', { 'data-rotulo': 'Polo' }, i.polo || '—'),
+          h('td', { 'data-rotulo': 'Município' }, i.municipio || '—'),
+          h('td', { 'data-rotulo': 'Atribuído a' }, i.atribuido ? i.atribuido.nome : h('span', { class: 'dica' }, 'sem ' + cfg.destinoRotulo))))))),
+      h('div', { class: 'barra', style: 'padding:10px 12px;margin:0;align-items:center' },
+        h('button', { class: 'btn mini', type: 'button', id: 'vinc-ant', disabled: VT_.pagina <= 1, onclick: () => { VT_.pagina--; carregarVinc(); } }, '‹ Anterior'),
+        h('span', {}, 'Página ' + r.pagina + ' de ' + paginas),
+        h('button', { class: 'btn mini', type: 'button', id: 'vinc-prox', disabled: VT_.pagina >= paginas, onclick: () => { VT_.pagina++; carregarVinc(); } }, 'Próxima ›')));
+    desenharSelecionados();
+  }
+
+  async function executarAtribuicao(simular) {
+    const cfg = VINC_PAPEIS[VT_.papel];
+    const n = VT_.selTodos ? (VT_.dados ? VT_.dados.total : 0) : VT_.sel.size;
+    if (n === 0) { aviso('Selecione ao menos um registro.', 'erro'); return; }
+    if (!VT_.destino) { aviso('Escolha ' + (cfg.destinoRotulo === 'FM' ? 'a FM' : 'a FE') + ' que vai receber.', 'erro'); return; }
+    const dados = { papel: VT_.papel, destino_id: VT_.destino, reatribuir: VT_.reatribuir, simular };
+    if (VT_.selTodos) dados.filtro = filtroVinc(); else dados.ids = Array.from(VT_.sel);
+    $('#vinc-verificar').disabled = true; $('#vinc-aplicar').disabled = true;
+    try {
+      const r = await api('vinculacoes.atribuir', dados);
+      desenharResultadoVinc($('#vinc-saida'), r, simular, r.truncado ? 'Mostrando só os primeiros 1000 registros no detalhe.' : null);
+      if (simular) { VT_.verificado = true; $('#vinc-aplicar').disabled = r.resumo.alterados === 0; }
+      else { aviso(r.resumo.alterados + ' vínculo(s) atribuído(s).'); reiniciarSelecao(); await carregarVinc(); desenharResultadoVinc($('#vinc-saida'), r, false); }
+    } catch (e) { aviso(e.erro || e.message || 'Falha ao atribuir.', 'erro'); }
+    $('#vinc-verificar').disabled = false;
+  }
+
+  // ---- Aba Substituir
+  function desenharSubstituir() {
+    const S = VT_.sub;
+    const quem = S.papel === 'FM' ? 'FM' : 'FE';
+    const dep = S.papel === 'FM' ? 'cursistas' : 'FMs';
+    const reset = () => { S.verificado = null; const b = $('#sub-aplicar'); if (b) b.disabled = true; const o = $('#sub-saida'); if (o) o.replaceChildren(); };
+    const sOrigem = seletorDeVinculo({ id: 'so', papel: S.papel, rotulo: quem + ' que está saindo', aoMudar: id => { S.origem = id; reset(); } });
+    const sDestino = seletorDeVinculo({ id: 'sd', papel: S.papel, rotulo: quem + ' que vai assumir', aoMudar: id => { S.destino = id; reset(); } });
+    $('#vinc-painel').replaceChildren(h('div', { class: 'cartao', style: 'padding:16px' },
+      h('div', { class: 'barra' }, h('label', {}, 'Trocar ', h('select', { id: 'sub-papel', onchange: e => { S.papel = e.target.value; S.origem = ''; S.destino = ''; desenharSubstituir(); } },
+        h('option', { value: 'FM', selected: S.papel === 'FM' }, 'FM (seus cursistas passam para outra FM)'),
+        h('option', { value: 'FE', selected: S.papel === 'FE' }, 'FE (suas FMs passam para outra FE)')))),
+      sOrigem.el, sDestino.el,
+      h('p', { class: 'dica' }, 'Todos os ' + dep + ' ativos de quem está saindo passam para quem vai assumir. Os dados das pessoas não mudam.'),
+      h('label', { class: 'dica' }, h('input', { type: 'checkbox', id: 'sub-inativar', checked: S.inativar, onchange: e => { S.inativar = e.target.checked; reset(); } }),
+        ' Inativar o papel de ' + quem + ' de quem está saindo (a pessoa continua cadastrada)'),
+      h('div', { class: 'barra', style: 'margin-top:10px' },
+        h('button', { class: 'btn primario', type: 'button', id: 'sub-verificar', onclick: () => executarSubstituicao(true) }, 'Verificar'),
+        h('button', { class: 'btn primario', type: 'button', id: 'sub-aplicar', disabled: true, onclick: () => executarSubstituicao(false) }, 'Trocar'))),
+      h('div', { id: 'sub-saida', 'aria-live': 'polite' }));
+  }
+
+  async function executarSubstituicao(simular) {
+    const S = VT_.sub;
+    if (!S.origem || !S.destino) { aviso('Escolha quem está saindo e quem vai assumir.', 'erro'); return; }
+    $('#sub-verificar').disabled = true; $('#sub-aplicar').disabled = true;
+    try {
+      const r = await api('vinculacoes.substituir', { papel: S.papel, origem_id: S.origem, destino_id: S.destino, inativar_origem: S.inativar, simular });
+      const msg = r.dependentes === 0 ? 'Não há ' + (S.papel === 'FM' ? 'cursistas' : 'FMs') + ' ativos para mover.' : null;
+      desenharResultadoVinc($('#sub-saida'), r, simular, msg || (r.origem_inativada ? 'O papel de quem saiu foi inativado.' : null));
+      if (simular) $('#sub-aplicar').disabled = r.resumo.com_erro > 0 || (r.dependentes === 0 && !S.inativar);
+      else aviso('Troca concluída: ' + r.resumo.alterados + ' vínculo(s) movido(s).');
+    } catch (e) { aviso(e.erro || e.message || 'Falha na troca.', 'erro'); }
+    $('#sub-verificar').disabled = false;
+  }
+
+  // ---- Aba Planilha
+  function desenharPlanilhaVinc() {
+    const P_ = VT_.plan, cfg = VINC_PAPEIS[P_.papel];
+    const limpar = () => { P_.verificado = null; const b = $('#plan-aplicar'); if (b) b.disabled = true; const o = $('#plan-saida'); if (o) o.replaceChildren(); };
+    $('#vinc-painel').replaceChildren(h('div', { class: 'cartao', style: 'padding:16px' },
+      h('div', { class: 'barra' },
+        h('label', {}, 'Tipo ', h('select', { id: 'plan-papel', onchange: e => { P_.papel = e.target.value; desenharPlanilhaVinc(); } },
+          ...Object.keys(VINC_PAPEIS).map(k => h('option', { value: k, selected: k === P_.papel }, VINC_PAPEIS[k].rotulo)))),
+        h('button', { class: 'btn', type: 'button', id: 'plan-modelo', onclick: () => baixarArquivo('modelo-vinculacao-' + P_.papel + '.csv', cfg.colunas.join(';') + '\n') }, 'Baixar modelo (CSV)'),
+        h('label', { class: 'btn' }, 'Abrir arquivo…', h('input', { type: 'file', id: 'plan-arquivo', accept: '.csv,.tsv,.txt', style: 'display:none',
+          onchange: async e => { const f = e.target.files[0]; if (f) { $('#plan-texto').value = await f.text(); limpar(); } e.target.value = ''; } }))),
+      h('p', { class: 'dica' }, 'Colunas: ' + cfg.colunas.join(', ') + (P_.papel === 'FM' ? ' (município é opcional: preenche o município da FM; UF padrão SP).' : '.') + ' Os CPFs precisam estar cadastrados e com o papel certo.'),
+      h('textarea', { id: 'plan-texto', rows: 8, style: 'width:100%;font-family:monospace;padding:8px;border:1px solid var(--borda);border-radius:8px', oninput: limpar,
+        placeholder: 'Cole aqui as linhas da planilha (com cabeçalho) ou abra um arquivo CSV.' }),
+      h('label', { class: 'dica' }, h('input', { type: 'checkbox', id: 'plan-reatribuir', checked: P_.reatribuir, onchange: e => { P_.reatribuir = e.target.checked; limpar(); } }),
+        ' Reatribuir quem já tem ' + cfg.destinoRotulo + ' (troca a atual)'),
+      h('div', { class: 'barra', style: 'margin-top:10px' },
+        h('button', { class: 'btn primario', type: 'button', id: 'plan-verificar', onclick: () => executarPlanilhaVinc(true) }, 'Verificar'),
+        h('button', { class: 'btn primario', type: 'button', id: 'plan-aplicar', disabled: true, onclick: () => executarPlanilhaVinc(false) }, 'Aplicar'))),
+      h('div', { id: 'plan-saida', 'aria-live': 'polite' }));
+  }
+
+  function montarLinhasVinc(texto, papel) {
+    const t = lerTabelaTexto(texto);
+    if (t.length < 2) return { erro: 'Cole o cabeçalho e ao menos uma linha de dados.' };
+    const cab = t[0].map(semAcento), cols = VINC_PAPEIS[papel].colunas, pos = {};
+    cols.forEach(c => { const i = cab.findIndex(x => (VINC_SINONIMOS[c] || [c]).map(semAcento).indexOf(x) >= 0); if (i >= 0) pos[c] = i; });
+    const faltam = cols.filter(c => c !== 'municipio' && pos[c] === undefined);
+    if (faltam.length) return { erro: 'Faltam colunas no cabeçalho: ' + faltam.join(', ') + '.' };
+    return { linhas: t.slice(1).map((r, i) => { const o = { linha: i + 2 }; Object.keys(pos).forEach(c => { o[c] = (r[pos[c]] || '').trim(); }); return o; }) };
+  }
+
+  async function executarPlanilhaVinc(simular) {
+    const P_ = VT_.plan;
+    if (P_.ocupado) return;
+    const p = montarLinhasVinc($('#plan-texto').value, P_.papel);
+    if (p.erro) { aviso(p.erro, 'erro'); return; }
+    P_.ocupado = true; $('#plan-verificar').disabled = true; $('#plan-aplicar').disabled = true;
+    const acum = { resumo: { recebidas: 0, alterados: 0, ja_estavam: 0, ja_atribuidos: 0, com_erro: 0, com_aviso: 0 }, linhas: [] };
+    try {
+      for (let i = 0; i < p.linhas.length; i += 200) {
+        $('#plan-saida').replaceChildren(h('p', { class: 'dica' }, (simular ? 'Verificando ' : 'Aplicando ') + Math.min(i + 200, p.linhas.length) + ' de ' + p.linhas.length + '…'));
+        const r = await api('vinculacoes.importar', { papel: P_.papel, linhas: p.linhas.slice(i, i + 200), reatribuir: P_.reatribuir, simular });
+        Object.keys(acum.resumo).forEach(k => { acum.resumo[k] += r.resumo[k] || 0; });
+        r.linhas.forEach(x => acum.linhas.push(x));
+      }
+    } catch (e) { aviso(e.erro || e.message || 'Falha na planilha.', 'erro'); }
+    P_.ocupado = false; $('#plan-verificar').disabled = false;
+    if (acum.linhas.length) {
+      desenharResultadoVinc($('#plan-saida'), acum, simular);
+      if (simular) $('#plan-aplicar').disabled = acum.resumo.alterados === 0;
+      else aviso(acum.resumo.alterados + ' vínculo(s) atribuído(s).');
+    }
   }
 
   function abrirAcessos() {
