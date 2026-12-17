@@ -207,6 +207,7 @@
 <dialog id="dlg-form" aria-labelledby="dlg-form-titulo"></dialog>
 <dialog id="dlg-confirma" aria-labelledby="dlg-confirma-titulo"></dialog>
 <dialog id="dlg-papeis" class="largo" aria-labelledby="dlg-papeis-titulo"></dialog>
+<dialog id="dlg-turma" class="largo" aria-labelledby="dlg-turma-titulo"></dialog>
 
 <script src="validacao.js"></script>
 <script>
@@ -373,11 +374,11 @@
     { id: 'cursistas', rotulo: 'Cursistas' },
     { id: 'locais', rotulo: 'Polos e municípios' },
     { id: 'vinculacoes', rotulo: 'Vinculações' },
-    { rotulo: 'Turmas', breve: true },
+    { id: 'turmas', rotulo: 'Turmas' },
     { id: 'lote', rotulo: 'Importação em lote' },
     { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes() };
+  const TELAS = { pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes(), turmas: () => abrirTurmas() };
 
   function desenharMenu(atual) {
     $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
@@ -1432,9 +1433,9 @@
     'FE':       { novo: '+ Nova FE', titulo: 'FEs', sub: 'Formadoras de Escola (FE) do ciclo. O macro-polo e o polo são definidos na ficha da FE; as FMs e cursistas herdam.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'Macro-polo', 'Polo', 'FMs', 'Cursistas'], celulas: p => [(p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).fms || 0), String((p.rel || {}).cursistas || 0)] },
     'FM':       { novo: '+ Nova FM', titulo: 'FMs', sub: 'Formadoras Municipais (FM). Cada FM tem uma FE e um município; o macro-polo e o polo vêm da FE.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'FE', 'Município', 'Macro-polo', 'Polo', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).cursistas || 0)] },
+                  colunas: ['Nome', 'CPF', 'E-mail', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', String((p.rel || {}).cursistas || 0)] },
     'cursista': { novo: '+ Nova cursista', titulo: 'Cursistas', sub: 'Cursistas do ciclo. Cada cursista tem uma FM; FE, município, macro-polo e polo vêm dela.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'FM', 'FE', 'Município', 'Macro-polo', 'Polo'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—'] }
+                  colunas: ['Nome', 'CPF', 'E-mail', 'FM', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma'] }
   };
 
   function abrirPessoas(fixo) {
@@ -1504,6 +1505,180 @@
             h('button', { class: 'btn mini', type: 'button', 'aria-label': 'Abrir a ficha de ' + p.nome, onclick: () => abrirFicha(p) }, 'Abrir'),
             botoesAtivo('pessoas.ativo', p, carregarPessoas, 'Nada é apagado: o CPF continua reservado e você pode reativar o cadastro quando quiser.', true)))
       }));
+  }
+
+
+  // -------------------------------------------------------------- Turmas
+  // Turma = número digitado + responsável (FE: turma de FMs; FM: turma de cursistas). Cada FM/cursista fica em uma só turma.
+  const TU = { busca: '', ativo: 'SIM', papel: '', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+
+  function abrirTurmas() {
+    const busca = h('input', { type: 'search', id: 'busca', value: TU.busca, placeholder: 'Buscar por número, nome ou responsável', 'aria-label': 'Buscar turmas', autocomplete: 'off',
+      oninput: debounce(ev => { TU.busca = ev.target.value; TU.pagina = 1; carregarTurmas(); }, 350) });
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Turmas', 'Cada turma tem um número e um responsável: uma FE (turma de FMs) ou uma FM (turma de cursistas). Cada FM ou cursista fica em uma única turma.',
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova-turma', onclick: () => abrirTurma(null) }, '+ Nova turma')),
+      h('div', { class: 'barra' }, busca, filtroAtivo(TU.ativo, v => { TU.ativo = v; TU.pagina = 1; carregarTurmas(); }),
+        h('label', {}, 'Tipo ', h('select', { id: 'filtro-tipo-turma', onchange: e => { TU.papel = e.target.value; TU.pagina = 1; carregarTurmas(); } },
+          ...[['', 'Todas'], ['FE', 'Turmas de FMs (responsável FE)'], ['FM', 'Turmas de cursistas (responsável FM)']].map(([v, t]) => h('option', { value: v, selected: TU.papel === v }, t))))),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarTurmas();
+  }
+
+  function carregarTurmas() {
+    return carregarLista(TU,
+      () => api('turmas.listar', { busca: TU.busca, ativo: TU.ativo, papel_responsavel: TU.papel, pagina: TU.pagina, porPagina: TU.porPagina }),
+      () => desenharCaixa(TU, {
+        colunas: ['Turma', 'Nome', 'Tipo', 'Responsável', 'Polo', 'Município', 'Membros', 'Situação', 'Última alteração', ''],
+        vazio: 'Nenhuma turma cadastrada ainda. Clique em "+ Nova turma" para começar.',
+        semResultado: 'Nenhuma turma encontrada com esses filtros.',
+        filtrando: () => TU.busca.trim() !== '' || TU.ativo !== 'SIM' || TU.papel !== '',
+        recarregar: carregarTurmas, paginado: true,
+        irPara: n => { TU.pagina = n; carregarTurmas(); },
+        linha: t => h('tr', { class: t.ativo === 'NAO' ? 'inativo' : '' },
+          h('td', { class: 'nome' }, t.numero),
+          h('td', { 'data-rotulo': 'Nome' }, t.nome || '—'),
+          h('td', { 'data-rotulo': 'Tipo' }, t.tipo === 'FMs' ? 'FMs da FE' : 'Cursistas da FM'),
+          h('td', { 'data-rotulo': 'Responsável' }, t.responsavel ? t.responsavel.nome : '—'),
+          h('td', { 'data-rotulo': 'Polo' }, t.polo ? t.polo.nome : '—'),
+          h('td', { 'data-rotulo': 'Município' }, t.municipio || '—'),
+          h('td', { 'data-rotulo': 'Membros' }, String(t.membros)),
+          h('td', { 'data-rotulo': 'Situação' }, h('span', { class: 'badge ' + (t.ativo === 'NAO' ? 'inativo' : 'ativo') }, t.ativo === 'NAO' ? 'Encerrada' : 'Ativa')),
+          celulaAlteracao(t),
+          h('td', { class: 'acoes' },
+            h('button', { class: 'btn mini', type: 'button', 'aria-label': 'Abrir a turma ' + t.numero, onclick: () => abrirTurma(t) }, 'Abrir'),
+            !podeInativar() ? null : t.ativo === 'NAO'
+              ? h('button', { class: 'btn mini', type: 'button', onclick: () => alterarTurma(t, 'SIM') }, 'Reabrir')
+              : h('button', { class: 'btn mini', type: 'button', onclick: () => confirmarAcao({ titulo: 'Encerrar turma?', nome: 'Turma ' + t.numero,
+                  texto: 'deixa de receber novos membros.', dica: 'Nada é apagado: os membros continuam registrados e você pode reabrir a turma.', botao: 'Encerrar',
+                  executar: () => alterarTurma(t, 'NAO') }) }, 'Encerrar')))
+      }));
+  }
+
+  async function alterarTurma(t, ativo) {
+    try {
+      await api('turmas.ativo', { id: t.id, ativo });
+      aviso('Turma ' + t.numero + (ativo === 'NAO' ? ' encerrada.' : ' reaberta.'));
+      carregarTurmas();
+    } catch (e) { if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível concluir a ação.', 'erro', 9000); }
+  }
+
+  async function abrirTurma(turma) {
+    const dlg = $('#dlg-turma');
+    dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado' }, 'Carregando…')));
+    if (!dlg.open) dlg.showModal();
+    let info = null;
+    if (turma) {
+      try { info = await api('turmas.membros', { id: turma.id }); }
+      catch (e) {
+        if (e.codigo !== 'TOKEN') dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível abrir a turma.'),
+          h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Fechar'))));
+        return;
+      }
+    }
+    const t = info ? info.turma : null;
+    const numero = criarCampo({ id: 'numero', rotulo: 'Número da turma', valor: t ? t.numero : '', dica: 'Você digita o número. Não pode repetir, nem o de uma turma encerrada.', props: { maxlength: '20' } });
+    const nome = criarCampo({ id: 'nome', rotulo: 'Nome/descrição (opcional)', valor: t ? t.nome : '', props: { maxlength: '120' } });
+    numero.inp.addEventListener('input', () => marcarErro(numero, ''));
+    nome.inp.addEventListener('input', () => marcarErro(nome, ''));
+    const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
+    const secao = x => h('h3', { style: 'margin:16px 0 8px;font-size:1rem' }, x);
+
+    // responsável: escolhido só na criação
+    let tipo = 'FM', seletor = null;
+    const errResp = h('div', { id: 'e-responsavel_vinculo_id', class: 'erro-campo', role: 'alert' });
+    const areaResp = h('div', {});
+    const desenhaResp = () => {
+      seletor = seletorVinculo({ id: 'responsavel_vinculo_id', rotulo: tipo === 'FE' ? 'FE responsável' : 'FM responsável', papel: tipo, erro: errResp,
+        extra: x => [x.municipio ? x.municipio.nome : '', x.polo ? x.polo.nome : ''].filter(Boolean).join(' · ') });
+      areaResp.replaceChildren(seletor.el);
+    };
+    let blocoResp;
+    if (t) {
+      blocoResp = h('div', { class: 'meta', id: 'resp-turma' }, (t.tipo === 'FMs' ? 'Turma de FMs da FE ' : 'Turma de cursistas da FM ') + (t.responsavel ? t.responsavel.nome : '—') +
+        (t.polo ? ' · polo ' + t.polo.nome : '') + (t.municipio ? ' · ' + t.municipio : '') + (t.ativo === 'NAO' ? ' · ENCERRADA' : ''));
+    } else {
+      desenhaResp();
+      blocoResp = h('div', {},
+        h('div', { class: 'campo' }, h('label', { for: 'f-tipo-turma' }, 'Tipo de turma'),
+          h('select', { id: 'f-tipo-turma', onchange: ev => { tipo = ev.target.value; desenhaResp(); } },
+            h('option', { value: 'FM' }, 'Cursistas de uma FM'), h('option', { value: 'FE' }, 'FMs de uma FE'))),
+        areaResp);
+    }
+
+    const salvar = h('button', { class: 'btn primario', type: 'button', id: 'btn-salvar-turma' }, t ? 'Salvar alterações' : 'Criar turma');
+    let enviando = false;
+    salvar.addEventListener('click', async () => {
+      if (enviando) return;
+      enviando = true; salvar.disabled = true; erroGeral.textContent = '';
+      marcarErro(numero, ''); marcarErro(nome, ''); errResp.textContent = '';
+      try {
+        const dados = { numero: numero.inp.value, nome: nome.inp.value };
+        if (!t) dados.responsavel_vinculo_id = seletor.valor(); else dados.id = t.id;
+        const r = await api(t ? 'turmas.editar' : 'turmas.criar', dados);
+        carregarTurmas();
+        if (t) { aviso(r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Turma ' + r.turma.numero + ' atualizada.'); abrirTurma(r.turma); }
+        else { aviso('Turma ' + r.turma.numero + ' criada. Agora inclua ' + (r.turma.tipo === 'FMs' ? 'as FMs' : 'as cursistas') + '.'); abrirTurma(r.turma); }
+      } catch (e) {
+        if (e.codigo === 'VALIDACAO' && e.detalhes) {
+          if (e.detalhes.numero) marcarErro(numero, [].concat(e.detalhes.numero)[0]);
+          if (e.detalhes.nome) marcarErro(nome, [].concat(e.detalhes.nome)[0]);
+          if (e.detalhes.responsavel_vinculo_id) errResp.textContent = [].concat(e.detalhes.responsavel_vinculo_id)[0];
+        } else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível salvar.';
+      } finally { enviando = false; salvar.disabled = false; }
+    });
+
+    // membros (só com a turma já criada)
+    let membrosBloco = null;
+    if (t) {
+      const rotulo = t.tipo === 'FMs' ? 'FMs' : 'cursistas';
+      const linhasCx = (itens, id) => itens.length
+        ? h('div', { id, class: 'lista-caixas', style: 'max-height:220px;overflow:auto;border:1px solid var(--borda,#d6dce2);border-radius:8px;padding:6px 10px' },
+            itens.map(x => h('label', { style: 'display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer' },
+              h('input', { type: 'checkbox', value: x.vinculo_id }), h('span', {}, x.nome + ' — ' + x.cpf))))
+        : null;
+      const marcados = id => Array.from(dlg.querySelectorAll('#' + id + ' input:checked')).map(i => i.value);
+      const executar = async (acao, dados, msg) => {
+        try {
+          const r = await api(acao, Object.assign({ id: t.id }, dados));
+          aviso(msg(r));
+          carregarTurmas();
+          abrirTurma(t);
+        } catch (e) {
+          if (e.codigo === 'VALIDACAO' && e.detalhes && e.detalhes.vinculo_ids) erroGeral.textContent = [].concat(e.detalhes.vinculo_ids).join(' ');
+          else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível concluir.';
+        }
+      };
+      const encerrada = t.ativo === 'NAO';
+      membrosBloco = h('div', {},
+        secao('Na turma (' + info.membros.length + ')'),
+        linhasCx(info.membros, 'lista-membros') || h('p', { class: 'dica', id: 'sem-membros' }, 'Ninguém na turma ainda.'),
+        info.membros.length ? h('div', { class: 'barra', style: 'margin-top:8px' },
+          h('button', { class: 'btn mini', type: 'button', id: 'btn-remover-membros', onclick: () => {
+            const ids = marcados('lista-membros');
+            if (!ids.length) { erroGeral.textContent = 'Marque quem sai da turma.'; return; }
+            executar('turmas.removerMembros', { vinculo_ids: ids }, r => r.removidos + ' removido(s) da turma.');
+          } }, 'Tirar selecionados da turma')) : null,
+        secao('Incluir ' + rotulo + ' sem turma (' + info.elegiveis.length + ')'),
+        encerrada ? h('p', { class: 'dica' }, 'Turma encerrada: reabra para incluir pessoas.')
+          : linhasCx(info.elegiveis, 'lista-elegiveis') || h('p', { class: 'dica', id: 'sem-elegiveis' }, 'Não há ' + rotulo + ' sem turma ligadas a este responsável. Ligue-as antes pela tela Vinculações ou pela ficha.'),
+        !encerrada && info.elegiveis.length ? h('div', { class: 'barra', style: 'margin-top:8px' },
+          h('button', { class: 'btn mini', type: 'button', id: 'btn-incluir-membros', onclick: () => {
+            const ids = marcados('lista-elegiveis');
+            if (!ids.length) { erroGeral.textContent = 'Marque quem entra na turma.'; return; }
+            executar('turmas.adicionarMembros', { vinculo_ids: ids }, r => r.adicionados + ' incluído(s) na turma.');
+          } }, 'Incluir selecionados'),
+          h('button', { class: 'btn mini', type: 'button', id: 'btn-incluir-todos', onclick: () =>
+            executar('turmas.adicionarMembros', { todos_sem_turma: true }, r => r.adicionados + ' incluído(s) na turma.') }, 'Incluir todos (' + info.elegiveis.length + ')')) : null);
+    }
+
+    dlg.replaceChildren(h('div', { class: 'conteudo' },
+      h('h2', { id: 'dlg-turma-titulo' }, t ? 'Turma ' + t.numero : 'Nova turma'),
+      t ? h('div', { class: 'meta' }, 'Última alteração: ' + fmtData(t.alterado_em) + ' por ' + (t.alterado_por || '—')) : null,
+      erroGeral, blocoResp, numero.el, nome.el,
+      membrosBloco,
+      h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', id: 'btn-fechar-turma', onclick: () => dlg.close() }, 'Fechar'), salvar)));
+    (t ? nome : numero).inp.focus();
   }
 
   // ------------------------------------------------- Polos e municípios
