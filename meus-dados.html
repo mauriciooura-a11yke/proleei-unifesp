@@ -112,6 +112,7 @@
   const ROTULO_PAPEL = { cursista: 'Cursista', FM: 'Formadora Municipal (FM)', FE: 'Formadora de Escola (FE)' };
   const CAMPOS = [
     { id: 'celular', rotulo: 'Celular / WhatsApp', tipo: 'tel', ph: '(11) 91234-5678', bloco: 'Contato' },
+    { id: 'funcao', rotulo: 'Qual a função que você exerce atualmente?', tipo: 'funcao', opc: 'funcao', bloco: 'Atuação profissional' },
     { id: 'cor', rotulo: 'Cor / Raça', tipo: 'select', opc: 'cor', bloco: 'Dados pessoais' },
     { id: 'sexo', rotulo: 'Sexo', tipo: 'select', opc: 'sexo' },
     { id: 'nacionalidade', rotulo: 'Nacionalidade', tipo: 'select', opc: 'nacionalidade' },
@@ -190,6 +191,25 @@
     const caixa = document.createElement('div');
     const lab = document.createElement('label'); lab.htmlFor = 'f-' + c.id; lab.textContent = c.rotulo; caixa.append(lab);
     let el;
+    if (c.tipo === 'funcao') {
+      el = document.createElement('select');
+      const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Selecione…'; el.append(o0);
+      (dadosPortal.opcoes.funcao || []).forEach(t => { const o = document.createElement('option'); o.value = t; o.textContent = t; el.append(o); });
+      const naLista = valor && (dadosPortal.opcoes.funcao || []).indexOf(valor) >= 0 && valor !== 'Outra';
+      el.value = !valor ? '' : (naLista ? valor : 'Outra');
+      const outra = document.createElement('input'); outra.type = 'text'; outra.id = 'f-funcao_outra'; outra.maxLength = 80;
+      outra.placeholder = 'Digite qual é a sua função'; outra.style.marginTop = '8px';
+      outra.value = valor && !naLista ? valor : '';
+      const atualiza = () => { outra.classList.toggle('oculto', el.value !== 'Outra'); };
+      el.addEventListener('change', () => { atualiza(); if (el.value === 'Outra') outra.focus(); });
+      outra.addEventListener('input', () => limparErro('funcao'));
+      atualiza();
+      el.id = 'f-funcao'; el.dataset.campo = 'funcao';
+      el.addEventListener('change', () => limparErro('funcao'));
+      caixa.append(el, outra);
+      const er0 = document.createElement('div'); er0.className = 'erro-campo'; er0.id = 'e-funcao'; er0.setAttribute('role', 'alert'); caixa.append(er0);
+      return caixa;
+    }
     if (c.tipo === 'select') {
       el = document.createElement('select');
       const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Selecione…'; el.append(o0);
@@ -298,8 +318,9 @@
     CAMPOS.forEach(c => limparErro(c.id));
     const valores = {};
     dadosPortal.campos.forEach(c => { const el = $('#f-' + c); valores[c] = el ? el.value : ''; });
-    const vazios = dadosPortal.campos.filter(c => String(valores[c]).trim() === '');
-    vazios.forEach(c => marcarErro(c, 'Preencha este campo.'));
+    if ($('#f-funcao_outra')) valores.funcao_outra = $('#f-funcao_outra').value;
+    const vazios = dadosPortal.campos.filter(c => String(valores[c]).trim() === '' || (c === 'funcao' && valores.funcao === 'Outra' && String(valores.funcao_outra).trim() === ''));
+    vazios.forEach(c => marcarErro(c, c === 'funcao' && valores.funcao === 'Outra' ? 'Digite qual é a sua função.' : 'Preencha este campo.'));
     if (vazios.length) { msg($('#msg-salvar'), 'Faltam ' + vazios.length + ' campo(s). Confira os avisos em vermelho.'); $('#f-' + vazios[0]).focus(); return; }
     const b = $('#btn-salvar'); b.disabled = true; b.textContent = 'Salvando…';
     try {

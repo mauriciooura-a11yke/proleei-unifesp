@@ -1400,7 +1400,7 @@
       } finally { enviando = false; salvar.disabled = false; salvar.textContent = 'Salvar'; }
     });
 
-    const ROT_DADOS = { celular: 'Celular/WhatsApp', cor: 'Cor/Raça', sexo: 'Sexo', nacionalidade: 'Nacionalidade', cep: 'CEP', logr: 'Logradouro', logrnumero: 'Número', bairro: 'Bairro', cidade: 'Cidade', uf: 'UF', curso: 'Curso', faculdade: 'Faculdade', estadofacul: 'UF da faculdade' };
+    const ROT_DADOS = { celular: 'Celular/WhatsApp', funcao: 'Função atual', cor: 'Cor/Raça', sexo: 'Sexo', nacionalidade: 'Nacionalidade', cep: 'CEP', logr: 'Logradouro', logrnumero: 'Número', bairro: 'Bairro', cidade: 'Cidade', uf: 'UF', curso: 'Curso', faculdade: 'Faculdade', estadofacul: 'UF da faculdade' };
     let dadosCarregados = false;
     const corpoDados = h('div', { class: 'estado' }, 'Abra para carregar…');
     const blocoDados = nova ? null : h('details', { id: 'dados-cadastrais', style: 'margin-top:12px', ontoggle: async e => {
@@ -1411,7 +1411,7 @@
         const r = await api('dadosPessoais.obter', { pessoa_id: pessoa.id });
         corpoDados.replaceChildren(
           h('p', { class: 'dica' }, r.preenchido ? `Preenchido pelo participante. Última alteração: ${fmtData(r.alterado_em)}.` : 'O participante ainda não preencheu estes dados.'),
-          ...Object.keys(ROT_DADOS).map(c => h('div', { style: 'display:flex;gap:8px;padding:2px 0' },
+          ...Object.keys(ROT_DADOS).filter(c => (r.campos || []).indexOf(c) >= 0).map(c => h('div', { style: 'display:flex;gap:8px;padding:2px 0' },
             h('strong', { style: 'min-width:150px' }, ROT_DADOS[c]), h('span', {}, r.valores[c] || '—'))));
       } catch (x) { dadosCarregados = false; corpoDados.textContent = x.erro || 'Não foi possível carregar.'; }
     } }, h('summary', {}, 'Dados cadastrais (preenchidos pelo participante)'), corpoDados);
@@ -1441,9 +1441,9 @@
     'articulador': { novo: '+ Novo articulador', titulo: 'Articuladores', sub: 'Articuladores do ciclo. A relação com municípios é informativa e opcional; não há macro-polo nem polo.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'Municípios'], celulas: p => [((p.rel || {}).municipios || []).join(', ') || '—'] },
     'FE':       { novo: '+ Nova FE', titulo: 'FEs', sub: 'Formadoras de Escola (FE) do ciclo. O macro-polo e o polo são definidos na ficha da FE; as FMs e cursistas herdam.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'Macro-polo', 'Polo', 'FMs', 'Cursistas'], celulas: p => [(p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).fms || 0), String((p.rel || {}).cursistas || 0)] },
+                  colunas: ['Nome', 'CPF', 'E-mail', 'Macro-polo', 'Polo', 'FMs', 'Cursistas', 'Dados cadastrais'], celulas: p => [(p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).fms || 0), String((p.rel || {}).cursistas || 0), (p.rel || {}).dados_completos === 'SIM' ? 'Completos' : 'Pendentes'] },
     'FM':       { novo: '+ Nova FM', titulo: 'FMs', sub: 'Formadoras Municipais (FM). Cada FM tem uma FE e um município; o macro-polo e o polo vêm da FE.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'FE responsável', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', String((p.rel || {}).cursistas || 0)] },
+                  colunas: ['Nome', 'CPF', 'E-mail', 'FE responsável', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Cursistas', 'Dados cadastrais'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', String((p.rel || {}).cursistas || 0), (p.rel || {}).dados_completos === 'SIM' ? 'Completos' : 'Pendentes'] },
     'cursista': { novo: '+ Nova cursista', titulo: 'Cursistas', sub: 'Cursistas do ciclo. Cada cursista tem uma FM; FE, município, macro-polo e polo vêm dela.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'FM responsável', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Dados cadastrais'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', (p.rel || {}).dados_completos === 'SIM' ? 'Completos' : 'Pendentes'] }
   };
@@ -1469,7 +1469,7 @@
           h('option', { value: '' }, 'Todas'))) : null,
         fixo === 'FM' || fixo === 'cursista' ? h('label', {}, 'Turma ', h('select', { id: 'filtro-turma', onchange: e => { P.turma_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
           h('option', { value: '' }, 'Todas'))) : null,
-        fixo === 'cursista' ? h('label', {}, 'Dados cadastrais ', h('select', { id: 'filtro-dados', onchange: e => { P.dados_completos = e.target.value; P.pagina = 1; carregarPessoas(); } },
+        fixo === 'cursista' || fixo === 'FM' || fixo === 'FE' ? h('label', {}, 'Dados cadastrais ', h('select', { id: 'filtro-dados', onchange: e => { P.dados_completos = e.target.value; P.pagina = 1; carregarPessoas(); } },
           ...[['', 'Todos'], ['NAO', 'Pendentes'], ['SIM', 'Completos']].map(([v, t]) => h('option', { value: v, selected: P.dados_completos === v }, t)))) : null,
         h('label', {}, 'Macro-polo ', h('select', { id: 'filtro-macro', onchange: e => { P.macropolo_id = e.target.value; P.polo_id = ''; P.pagina = 1; desenharFiltroPolo(); carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
