@@ -1433,9 +1433,9 @@
     'FE':       { novo: '+ Nova FE', titulo: 'FEs', sub: 'Formadoras de Escola (FE) do ciclo. O macro-polo e o polo são definidos na ficha da FE; as FMs e cursistas herdam.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'Macro-polo', 'Polo', 'FMs', 'Cursistas'], celulas: p => [(p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).fms || 0), String((p.rel || {}).cursistas || 0)] },
     'FM':       { novo: '+ Nova FM', titulo: 'FMs', sub: 'Formadoras Municipais (FM). Cada FM tem uma FE e um município; o macro-polo e o polo vêm da FE.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', String((p.rel || {}).cursistas || 0)] },
+                  colunas: ['Nome', 'CPF', 'E-mail', 'FE responsável', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', String((p.rel || {}).cursistas || 0)] },
     'cursista': { novo: '+ Nova cursista', titulo: 'Cursistas', sub: 'Cursistas do ciclo. Cada cursista tem uma FM; FE, município, macro-polo e polo vêm dela.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'FM', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma'] }
+                  colunas: ['Nome', 'CPF', 'E-mail', 'FM responsável', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma'] }
   };
 
   function abrirPessoas(fixo) {
@@ -1628,6 +1628,45 @@
       } finally { enviando = false; salvar.disabled = false; }
     });
 
+    // trocar responsável (turma já criada): 1º clique mostra o efeito, 2º confirma
+    let trocaBloco = null;
+    if (t) {
+      const papelResp = t.responsavel ? t.responsavel.papel : 'FM';
+      const errTroca = h('div', { id: 'e-novo_responsavel', class: 'erro-campo', role: 'alert' });
+      const msgTroca = h('div', { id: 'msg-troca', class: 'faixa-info', hidden: true });
+      let verificado = null;
+      const botaoTroca = h('button', { class: 'btn mini', type: 'button', id: 'btn-trocar-resp' }, 'Verificar troca');
+      const reset = () => { verificado = null; msgTroca.hidden = true; botaoTroca.textContent = 'Verificar troca'; errTroca.textContent = ''; };
+      const sel = seletorVinculo({ id: 'novo_responsavel', rotulo: 'Novo responsável (' + papelResp + ')', papel: papelResp, erro: errTroca, aoMudar: reset,
+        extra: x => [x.municipio ? x.municipio.nome : '', x.polo ? x.polo.nome : ''].filter(Boolean).join(' · ') });
+      botaoTroca.addEventListener('click', async () => {
+        const novo = sel.valor();
+        errTroca.textContent = '';
+        botaoTroca.disabled = true;
+        try {
+          if (verificado !== novo || !novo) {
+            const rr = await api('turmas.trocarResponsavel', { id: t.id, responsavel_vinculo_id: novo, simular: true });
+            verificado = novo;
+            const x = rr.resumo;
+            msgTroca.textContent = 'Responsável: ' + x.responsavel_anterior + ' → ' + x.responsavel_novo + '. ' + (x.saem ? x.saem + ' ' + (t.tipo === 'FMs' ? 'FM(s)' : 'cursista(s)') + ' da turma não pertencem ao novo responsável e ficarão sem turma. ' : 'Ninguém sai da turma. ') + (x.ficam ? x.ficam + ' continuam/entram. ' : '') + 'Clique em "Confirmar troca" para aplicar.';
+            msgTroca.hidden = false; botaoTroca.textContent = 'Confirmar troca';
+          } else {
+            const rr = await api('turmas.trocarResponsavel', { id: t.id, responsavel_vinculo_id: novo });
+            aviso('Responsável da turma ' + t.numero + ' trocado para ' + rr.resumo.responsavel_novo + '.');
+            carregarTurmas();
+            abrirTurma(rr.turma);
+          }
+        } catch (e) {
+          if (e.codigo === 'VALIDACAO' && e.detalhes && e.detalhes.responsavel_vinculo_id) { errTroca.textContent = [].concat(e.detalhes.responsavel_vinculo_id)[0]; reset(); errTroca.textContent = [].concat(e.detalhes.responsavel_vinculo_id)[0]; }
+          else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível trocar o responsável.';
+        } finally { botaoTroca.disabled = false; }
+      });
+      trocaBloco = h('details', { id: 'troca-responsavel', style: 'margin-top:12px' },
+        h('summary', { style: 'cursor:pointer' }, 'Trocar o responsável da turma'),
+        h('p', { class: 'dica' }, 'Escolha outra ' + papelResp + '. Quem estava na turma e não pertence ao novo responsável fica sem turma.'),
+        sel.el, msgTroca, h('div', { class: 'barra', style: 'margin-top:8px' }, botaoTroca));
+    }
+
     // membros (só com a turma já criada)
     let membrosBloco = null;
     if (t) {
@@ -1676,6 +1715,7 @@
       h('h2', { id: 'dlg-turma-titulo' }, t ? 'Turma ' + t.numero : 'Nova turma'),
       t ? h('div', { class: 'meta' }, 'Última alteração: ' + fmtData(t.alterado_em) + ' por ' + (t.alterado_por || '—')) : null,
       erroGeral, blocoResp, numero.el, nome.el,
+      trocaBloco,
       membrosBloco,
       h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', id: 'btn-fechar-turma', onclick: () => dlg.close() }, 'Fechar'), salvar)));
     (t ? nome : numero).inp.focus();
