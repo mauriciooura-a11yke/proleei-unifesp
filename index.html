@@ -270,6 +270,30 @@
   }
   const soAtivos = lista => lista.filter(x => x.ativo !== 'NAO');
 
+  // Lista pública de municípios (id = código IBGE) servida pelo GitHub Pages: busca instantânea, sem chamar o Apps Script.
+  // Se o arquivo não existir, a busca cai para o servidor, como antes.
+  let MUN_ESTATICO_ = null;
+  function municipiosEstaticos() {
+    if (MUN_ESTATICO_ === null) {
+      MUN_ESTATICO_ = fetch('dados/municipios.json')
+        .then(r => r.ok ? r.json() : Promise.reject(new Error('sem arquivo')))
+        .then(l => Array.isArray(l) && l.length ? l.map(m => ({ id: String(m.id), uf: m.uf, nome: m.nome, _b: semAcento(m.nome) })) : false)
+        .catch(() => false);
+    }
+    return MUN_ESTATICO_;
+  }
+  async function buscarMunicipios(texto) {
+    const est = await municipiosEstaticos();
+    if (est) {
+      const q = semAcento(texto);
+      const achados = est.filter(m => !q || m._b.includes(q));
+      achados.sort((a, b) => (a._b.startsWith(q) ? 0 : 1) - (b._b.startsWith(q) ? 0 : 1) || (a._b < b._b ? -1 : 1));
+      return achados.slice(0, 8).map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf }));
+    }
+    return (await api('municipios.listar', { busca: texto, ativo: 'SIM', porPagina: 8 })).itens
+      .map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') }));
+  }
+
   async function api(acao, dados) {
     if (/^(polos|macropolos|municipios)\./.test(acao) && !/\.listar$/.test(acao)) LOCAIS_ = null;
     let resp, j;
@@ -1260,7 +1284,7 @@
           h('span', { class: 'chip', 'data-id': id }, nome, h('button', { type: 'button', 'aria-label': 'Remover ' + nome, onclick: () => { mun.delete(id); redesenhar(); } }, '×'))));
         redesenhar();
         const busca = seletorBusca({ id: 'municipios_ids', placeholder: 'Buscar município para adicionar…',
-          buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens.map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') })),
+          buscar: buscarMunicipios,
           aoEscolher: o => { mun.set(o.id, o.nome); redesenhar(); } });
         colet.articulador = () => ({ municipios_ids: Array.from(mun.keys()) });
         return h('div', {}, chips, busca.el, err('municipios_ids'));
@@ -1276,7 +1300,7 @@
           if (munEsc) area.replaceChildren(h('div', { class: 'escolhido', 'data-id': munEsc.id }, h('span', {}, munEsc.nome),
             h('button', { class: 'btn mini', type: 'button', onclick: () => { munEsc = null; desenhaMun(); } }, 'Trocar')));
           else area.replaceChildren(seletorBusca({ id: 'municipio_id', placeholder: 'Buscar município…',
-            buscar: async t => (await api('municipios.listar', { busca: t, ativo: 'SIM', porPagina: 8 })).itens.map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') })),
+            buscar: buscarMunicipios,
             aoEscolher: o => { munEsc = { id: o.id, nome: o.nome }; desenhaMun(); } }).el);
         };
         desenhaMun();
@@ -1471,9 +1495,20 @@
         h('button', { type: 'button', role: 'tab', id: 'aba-' + id, class: 'aba', 'aria-selected': L.aba === id ? 'true' : 'false',
           onclick: () => { L.aba = id; abrirLocais(); } }, rotulo)));
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Polos e municípios', 'Macro-polo › polo › município. Cada município tem no máximo um polo; cada polo pertence a um macro-polo.'),
+      cabecalhoPagina('Polos e municípios', 'Macro-polo › polo › município. Cada município tem no máximo um polo; cada polo pertence a um macro-polo.',
+        h('button', { class: 'btn', type: 'button', id: 'btn-exportar-mun', title: 'Gera dados/municipios.json (id = código IBGE) para publicar junto do site e acelerar a busca de municípios',
+          onclick: exportarMunicipios }, 'Exportar municípios (JSON)')),
       abas, h('div', { id: 'painel-locais' }));
     if (L.aba === 'macropolos') painelMacropolos(); else if (L.aba === 'polos') painelPolos(); else painelMunicipios();
+  }
+
+  async function exportarMunicipios() {
+    try {
+      const r = await api('municipios.exportar', {});
+      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(r.itens)], { type: 'application/json' })), download: 'municipios.json' });
+      document.body.append(a); a.click(); a.remove();
+      aviso(r.itens.length + ' municípios exportados. Coloque o arquivo na pasta dados/ do site (GitHub Pages).');
+    } catch (e) { if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível exportar.', 'erro'); }
   }
 
   // ---- Macro-polos
