@@ -1400,6 +1400,22 @@
       } finally { enviando = false; salvar.disabled = false; salvar.textContent = 'Salvar'; }
     });
 
+    const ROT_DADOS = { celular: 'Celular/WhatsApp', cor: 'Cor/Raça', sexo: 'Sexo', nacionalidade: 'Nacionalidade', cep: 'CEP', logr: 'Logradouro', logrnumero: 'Número', bairro: 'Bairro', cidade: 'Cidade', uf: 'UF', curso: 'Curso', faculdade: 'Faculdade', estadofacul: 'UF da faculdade' };
+    let dadosCarregados = false;
+    const corpoDados = h('div', { class: 'estado' }, 'Abra para carregar…');
+    const blocoDados = nova ? null : h('details', { id: 'dados-cadastrais', style: 'margin-top:12px', ontoggle: async e => {
+      if (!e.target.open || dadosCarregados) return;
+      dadosCarregados = true;
+      corpoDados.textContent = 'Carregando…';
+      try {
+        const r = await api('dadosPessoais.obter', { pessoa_id: pessoa.id });
+        corpoDados.replaceChildren(
+          h('p', { class: 'dica' }, r.preenchido ? `Preenchido pelo participante. Última alteração: ${fmtData(r.alterado_em)}.` : 'O participante ainda não preencheu estes dados.'),
+          ...Object.keys(ROT_DADOS).map(c => h('div', { style: 'display:flex;gap:8px;padding:2px 0' },
+            h('strong', { style: 'min-width:150px' }, ROT_DADOS[c]), h('span', {}, r.valores[c] || '—'))));
+      } catch (x) { dadosCarregados = false; corpoDados.textContent = x.erro || 'Não foi possível carregar.'; }
+    } }, h('summary', {}, 'Dados cadastrais (preenchidos pelo participante)'), corpoDados);
+
     const secao = t => h('h3', { style: 'margin:16px 0 8px;font-size:1rem' }, t);
     dlg.replaceChildren(h('div', { class: 'conteudo' },
       h('h2', { id: 'dlg-papeis-titulo' }, nova ? (papelInicial ? 'Nova ' + (ROTULO_PAPEL[papelInicial] || papelInicial) : 'Nova pessoa') : pessoa.nome),
@@ -1407,7 +1423,7 @@
       inativa ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar papéis.') : null,
       erroGeral,
       secao('Dados pessoais'),
-      campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el,
+      campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el, blocoDados,
       secao('Papéis neste ciclo'),
       h('p', { class: 'dica' }, 'Marque os papéis da pessoa e preencha os detalhes. Desmarcar inativa o papel (nada é apagado).'),
       errPapeis, ...linhas.filter(l => exceto.indexOf(l) < 0), blocoOutros,
@@ -1417,7 +1433,7 @@
 
 
   // -------------------------------------------------------------- Pessoas
-  const P = { fixo: '', pai_vinculo_id: '', turma_id: '', opcoes: null, busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+  const P = { fixo: '', dados_completos: '', pai_vinculo_id: '', turma_id: '', opcoes: null, busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
 
   // Telas por papel: a mesma lista de Pessoas com o papel fixo e colunas próprias (relações de FE, FM e cursista).
   const VISOES_ = {
@@ -1429,7 +1445,7 @@
     'FM':       { novo: '+ Nova FM', titulo: 'FMs', sub: 'Formadoras Municipais (FM). Cada FM tem uma FE e um município; o macro-polo e o polo vêm da FE.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'FE responsável', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', String((p.rel || {}).cursistas || 0)] },
     'cursista': { novo: '+ Nova cursista', titulo: 'Cursistas', sub: 'Cursistas do ciclo. Cada cursista tem uma FM; FE, município, macro-polo e polo vêm dela.',
-                  colunas: ['Nome', 'CPF', 'E-mail', 'FM responsável', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma'] }
+                  colunas: ['Nome', 'CPF', 'E-mail', 'FM responsável', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Dados cadastrais'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', (p.rel || {}).dados_completos === 'SIM' ? 'Completos' : 'Pendentes'] }
   };
 
   function abrirPessoas(fixo) {
@@ -1453,11 +1469,13 @@
           h('option', { value: '' }, 'Todas'))) : null,
         fixo === 'FM' || fixo === 'cursista' ? h('label', {}, 'Turma ', h('select', { id: 'filtro-turma', onchange: e => { P.turma_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
           h('option', { value: '' }, 'Todas'))) : null,
+        fixo === 'cursista' ? h('label', {}, 'Dados cadastrais ', h('select', { id: 'filtro-dados', onchange: e => { P.dados_completos = e.target.value; P.pagina = 1; carregarPessoas(); } },
+          ...[['', 'Todos'], ['NAO', 'Pendentes'], ['SIM', 'Completos']].map(([v, t]) => h('option', { value: v, selected: P.dados_completos === v }, t)))) : null,
         h('label', {}, 'Macro-polo ', h('select', { id: 'filtro-macro', onchange: e => { P.macropolo_id = e.target.value; P.polo_id = ''; P.pagina = 1; desenharFiltroPolo(); carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
         h('label', {}, 'Polo ', h('select', { id: 'filtro-polo', onchange: e => { P.polo_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
-        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; abrirPessoas(fixo); } }, 'Limpar filtros')),
+        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; P.dados_completos = ''; abrirPessoas(fixo); } }, 'Limpar filtros')),
       h('div', { class: 'cartao', id: 'lista' }));
     desenharFiltroMacro();
     carregarPessoas();
@@ -1495,7 +1513,7 @@
 
   function carregarPessoas() {
     return carregarLista(P,
-      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pai_vinculo_id: P.pai_vinculo_id, turma_id: P.turma_id, pagina: P.pagina, porPagina: P.porPagina }),
+      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pai_vinculo_id: P.pai_vinculo_id, turma_id: P.turma_id, dados_completos: P.dados_completos, pagina: P.pagina, porPagina: P.porPagina }),
       () => desenharCaixa(P, {
         colunas: P.fixo ? VISOES_[P.fixo].colunas.concat(['Situação', 'Última alteração', '']) : ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Macro-polo', 'Polo', 'Situação', 'Última alteração', ''],
         vazio: P.fixo ? 'Nenhum registro neste papel ainda. Dê o papel pela ficha da pessoa, pela importação em lote ou pela tela Vinculações.' : 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',

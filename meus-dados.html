@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PROLEEI – Meus dados</title>
+<style>
+  :root { --azul: #1a73e8; --texto: #202124; --suave: #5f6368; --borda: #dadce0; --erro: #c5221f; --ok: #188038; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: #f1f3f4; line-height: 1.45; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  header { padding: 20px 16px 4px; max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; } h2 { font-size: 1.05rem; margin: 22px 0 8px; }
+  .cartao { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.12); margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: .95rem; }
+  input, select, textarea { width: 100%; padding: 11px 12px; border: 1px solid var(--borda); border-radius: 8px; font: inherit; background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--azul); border-color: var(--azul); }
+  input[readonly] { background: #f8f9fa; color: var(--suave); }
+  .erro-campo { color: var(--erro); font-size: .88rem; min-height: 1.1em; margin-top: 2px; }
+  .invalido { border-color: var(--erro); }
+  .linha2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .linha2 > div { min-width: 0; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 12px 18px; cursor: pointer; }
+  .primario { background: var(--azul); color: #fff; font-weight: 600; width: 100%; margin-top: 18px; }
+  .primario:disabled { opacity: .6; cursor: progress; }
+  .link { background: none; color: var(--azul); padding: 4px 0; text-decoration: underline; }
+  .dica { color: var(--suave); font-size: .9rem; margin: 4px 0; }
+  .msg { padding: 10px 12px; border-radius: 8px; margin: 10px 0; font-size: .95rem; }
+  .msg.erro { background: #fce8e6; color: var(--erro); } .msg.ok { background: #e6f4ea; color: var(--ok); } .msg.info { background: #e8f0fe; color: #174ea6; }
+  dl { margin: 0; display: grid; grid-template-columns: 130px 1fr; gap: 6px 10px; } dt { color: var(--suave); } dd { margin: 0; word-break: break-word; }
+  .selo { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: .85rem; font-weight: 600; }
+  .selo.ok { background: #e6f4ea; color: var(--ok); } .selo.pend { background: #fef7e0; color: #b06000; }
+  #carregando { position: fixed; top: 0; left: 0; right: 0; height: 4px; background: var(--azul); display: none; animation: pisca 1s ease-in-out infinite alternate; z-index: 10; }
+  #carregando.on { display: block; } @keyframes pisca { from { opacity: .3; } to { opacity: 1; } }
+  .oculto { display: none !important; }
+  dialog { border: 0; border-radius: 12px; padding: 18px; width: min(92vw, 460px); } dialog::backdrop { background: rgba(0,0,0,.4); }
+  .botoes { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; } .botoes button { width: auto; margin: 0; }
+  .sec { background: #e8eaed; color: var(--texto); }
+</style>
+</head>
+<body>
+<div id="carregando" aria-hidden="true"></div>
+<header>
+  <h1>PROLEEI – Meus dados</h1>
+  <div class="dica">Confira seus dados e complete o cadastro.</div>
+</header>
+<main>
+  <!-- Entrada -->
+  <section id="tela-entrada" class="cartao">
+    <form id="form-entrada" novalidate autocomplete="off">
+      <label for="cpf">CPF</label>
+      <input id="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off">
+      <div class="erro-campo" id="e-cpf"></div>
+      <label for="ano">Ano de nascimento</label>
+      <input id="ano" inputmode="numeric" maxlength="4" placeholder="aaaa" autocomplete="off">
+      <div class="erro-campo" id="e-ano"></div>
+      <div id="msg-entrada" class="msg erro oculto" role="alert"></div>
+      <button class="primario" id="btn-entrar" type="submit">Entrar</button>
+    </form>
+    <p class="dica" style="margin-top:14px">Use o CPF e o ano de nascimento informados na sua inscrição. Se não conseguir entrar, fale com a coordenação do seu polo.</p>
+  </section>
+
+  <!-- Meus dados -->
+  <section id="tela-dados" class="oculto">
+    <div id="msg-geral" role="status"></div>
+    <div class="cartao">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0" id="titulo-nome"></h2><span id="selo-estado" class="selo"></span>
+      </div>
+      <dl style="margin-top:12px" id="basicos"></dl>
+      <p class="dica" style="margin-top:12px">Estes dados só a coordenação altera. Se algo estiver errado, <button type="button" class="link" id="btn-errado">avise aqui</button>.</p>
+    </div>
+
+    <form id="form-dados" class="cartao" novalidate autocomplete="off">
+      <h2 style="margin-top:0">Complete seu cadastro</h2>
+      <p class="dica">Todos os campos são obrigatórios. Os dados serão usados apenas na gestão do PROLEEI e na emissão de certificados.</p>
+      <div id="campos"></div>
+      <div id="msg-salvar" class="msg erro oculto" role="alert"></div>
+      <button class="primario" id="btn-salvar" type="submit">Salvar meus dados</button>
+    </form>
+    <div style="text-align:center;margin:10px 0 30px"><button class="link" id="btn-sair" type="button">Sair</button></div>
+  </section>
+</main>
+
+<dialog id="dlg-errado">
+  <form method="dialog" id="form-errado">
+    <h2 style="margin-top:0">Algo está errado?</h2>
+    <p class="dica">Conte o que precisa ser corrigido (por exemplo: nome, e-mail ou data de nascimento). A coordenação vai analisar.</p>
+    <textarea id="txt-errado" rows="4" maxlength="500"></textarea>
+    <div class="erro-campo" id="e-errado"></div>
+    <div class="botoes"><button type="button" class="sec" id="btn-cancelar-errado">Cancelar</button><button type="submit" class="primario" id="btn-enviar-errado">Enviar</button></div>
+  </form>
+</dialog>
+
+<script src="validacao.js"></script>
+<script>
+  // ====== CONFIGURAÇÃO ======
+  const CFG = { GAS_URL: 'https://script.google.com/macros/s/AKfycbxpC42M7Kw7BXYKYSRIHbTWAAS_1wZ4H1qYDg3yoHZlQ1ZX5esBJVObU9Inj25TYHxJ/exec' };
+  // ==========================
+
+  const $ = s => document.querySelector(s);
+  const ROTULO_PAPEL = { cursista: 'Cursista', FM: 'Formadora Municipal (FM)', FE: 'Formadora de Escola (FE)' };
+  const CAMPOS = [
+    { id: 'celular', rotulo: 'Celular / WhatsApp', tipo: 'tel', ph: '(11) 91234-5678', bloco: 'Contato' },
+    { id: 'cor', rotulo: 'Cor / Raça', tipo: 'select', opc: 'cor', bloco: 'Dados pessoais' },
+    { id: 'sexo', rotulo: 'Sexo', tipo: 'select', opc: 'sexo' },
+    { id: 'nacionalidade', rotulo: 'Nacionalidade', tipo: 'select', opc: 'nacionalidade' },
+    { id: 'cep', rotulo: 'CEP', tipo: 'cep', ph: '00000-000', bloco: 'Endereço residencial' },
+    { id: 'logr', rotulo: 'Logradouro (rua, avenida…)', tipo: 'text' },
+    { id: 'logrnumero', rotulo: 'Número', tipo: 'text', ph: 'S/N se não houver', par: true },
+    { id: 'bairro', rotulo: 'Bairro', tipo: 'text', par: true },
+    { id: 'uf', rotulo: 'UF', tipo: 'select', opc: 'uf', par: true },
+    { id: 'cidade', rotulo: 'Cidade', tipo: 'cidade', par: true },
+    { id: 'curso', rotulo: 'Curso de graduação', tipo: 'text', bloco: 'Graduação' },
+    { id: 'faculdade', rotulo: 'Nome da faculdade', tipo: 'text' },
+    { id: 'estadofacul', rotulo: 'UF da faculdade', tipo: 'select', opc: 'uf' }
+  ];
+
+  let sessao = null, dadosPortal = null, ocupado = 0, cidadesCache = {};
+
+  async function api(acao, dados) {
+    ocupado++; $('#carregando').classList.add('on');
+    try {
+      let j;
+      try {
+        const resp = await fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao: 'portal.' + acao, dados }) });
+        j = await resp.json();
+      } catch (e) { throw { codigo: 'REDE', erro: 'Não foi possível falar com o servidor. Verifique sua internet e tente de novo.' }; }
+      if (!j.ok) throw j;
+      return j.resultado;
+    } finally { if (--ocupado === 0) $('#carregando').classList.remove('on'); }
+  }
+
+  const mostrar = (id, on) => $(id).classList.toggle('oculto', !on);
+  function msg(el, texto) { el.textContent = texto || ''; el.classList.toggle('oculto', !texto); }
+
+  // ---- máscaras
+  const soDigitos = v => String(v || '').replace(/\D/g, '');
+  function maskCpf(v) { const d = soDigitos(v).slice(0, 11); return d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2'); }
+  function maskCel(v) { let d = soDigitos(v).slice(0, 11); if (d.length > 6) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`; if (d.length > 2) return `(${d.slice(0, 2)}) ${d.slice(2)}`; return d; }
+  function maskCep(v) { const d = soDigitos(v).slice(0, 8); return d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; }
+
+  // ---- entrada
+  $('#cpf').addEventListener('input', e => { e.target.value = maskCpf(e.target.value); });
+  $('#ano').addEventListener('input', e => { e.target.value = soDigitos(e.target.value).slice(0, 4); });
+  $('#form-entrada').addEventListener('submit', async e => {
+    e.preventDefault();
+    msg($('#msg-entrada'), ''); $('#e-cpf').textContent = ''; $('#e-ano').textContent = '';
+    const cpf = $('#cpf').value, ano = $('#ano').value;
+    const rc = Validacao.validarCpf(cpf);
+    if (!rc.ok) { $('#e-cpf').textContent = 'CPF inválido. Confira os números.'; return; }
+    if (!/^\d{4}$/.test(ano)) { $('#e-ano').textContent = 'Informe o ano com 4 números. Exemplo: 1985.'; return; }
+    const b = $('#btn-entrar'); b.disabled = true; b.textContent = 'Entrando…';
+    try {
+      const r = await api('entrar', { cpf: rc.valor, ano });
+      sessao = r.sessao; $('#ano').value = '';
+      desenhar(r);
+    } catch (x) { msg($('#msg-entrada'), x.erro || 'Não foi possível entrar.'); }
+    finally { b.disabled = false; b.textContent = 'Entrar'; }
+  });
+
+  // ---- tela de dados
+  function sair(texto) {
+    sessao = null; dadosPortal = null; $('#cpf').value = ''; $('#ano').value = '';
+    mostrar('#tela-dados', false); mostrar('#tela-entrada', true);
+    msg($('#msg-entrada'), texto || '');
+    if (texto) $('#msg-entrada').className = 'msg info';
+    window.scrollTo(0, 0);
+  }
+  $('#btn-sair').addEventListener('click', () => { sair(''); $('#msg-entrada').className = 'msg erro oculto'; });
+
+  function tratarErro(x, alvo) {
+    if (x.codigo === 'TOKEN') { sair('Sua sessão expirou. Entre novamente.'); return; }
+    if (alvo) msg(alvo, x.erro || 'Não foi possível concluir.');
+  }
+
+  function criarCampo(c, valor) {
+    const caixa = document.createElement('div');
+    const lab = document.createElement('label'); lab.htmlFor = 'f-' + c.id; lab.textContent = c.rotulo; caixa.append(lab);
+    let el;
+    if (c.tipo === 'select') {
+      el = document.createElement('select');
+      const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Selecione…'; el.append(o0);
+      (dadosPortal.opcoes[c.opc] || []).forEach(t => { const o = document.createElement('option'); o.value = t; o.textContent = t; el.append(o); });
+      el.value = valor || '';
+    } else {
+      el = document.createElement('input'); el.type = 'text'; el.value = valor || '';
+      if (c.ph) el.placeholder = c.ph;
+      if (c.tipo === 'tel') { el.inputMode = 'tel'; el.maxLength = 15; el.addEventListener('input', () => { el.value = maskCel(el.value); }); }
+      if (c.tipo === 'cep') { el.inputMode = 'numeric'; el.maxLength = 9; el.addEventListener('input', () => { el.value = maskCep(el.value); if (soDigitos(el.value).length === 8) buscarCep(el.value); }); }
+      if (c.tipo === 'cidade') { el.setAttribute('list', 'lista-cidades'); el.autocomplete = 'off'; }
+      if (c.id === 'logrnumero') el.maxLength = 12;
+      if (c.id === 'logr' || c.id === 'faculdade' || c.id === 'curso' || c.id === 'bairro') el.maxLength = 120;
+    }
+    el.id = 'f-' + c.id; el.dataset.campo = c.id;
+    el.addEventListener('input', () => limparErro(c.id)); el.addEventListener('change', () => limparErro(c.id));
+    caixa.append(el);
+    const er = document.createElement('div'); er.className = 'erro-campo'; er.id = 'e-' + c.id; er.setAttribute('role', 'alert'); caixa.append(er);
+    return caixa;
+  }
+  function limparErro(id) { const e = $('#e-' + id); if (e) e.textContent = ''; const f = $('#f-' + id); if (f) f.classList.remove('invalido'); }
+  function marcarErro(id, texto) { const e = $('#e-' + id); if (e) e.textContent = texto; const f = $('#f-' + id); if (f) f.classList.add('invalido'); }
+
+  function desenhar(r) {
+    dadosPortal = r;
+    mostrar('#tela-entrada', false); mostrar('#tela-dados', true);
+    $('#titulo-nome').textContent = r.pessoa.nome;
+    const selo = $('#selo-estado');
+    selo.textContent = r.completo ? 'Cadastro completo' : 'Faltam dados'; selo.className = 'selo ' + (r.completo ? 'ok' : 'pend');
+    const dl = $('#basicos'); dl.replaceChildren();
+    [['CPF', r.pessoa.cpf], ['E-mail', r.pessoa.email || '—'], ['Nascimento', r.pessoa.data_nascimento || '—'], ['Participação', r.papeis.map(p => ROTULO_PAPEL[p] || p).join(', ')]]
+      .forEach(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); });
+
+    const box = $('#campos'); box.replaceChildren();
+    let linhaPar = null;
+    CAMPOS.filter(c => r.campos.indexOf(c.id) >= 0).forEach(c => {
+      if (c.bloco) { const h = document.createElement('h2'); h.textContent = c.bloco; box.append(h); linhaPar = null; }
+      const campo = criarCampo(c, r.valores[c.id]);
+      if (c.par) {
+        if (!linhaPar || linhaPar.children.length >= 2) { linhaPar = document.createElement('div'); linhaPar.className = 'linha2'; box.append(linhaPar); }
+        linhaPar.append(campo);
+      } else { box.append(campo); linhaPar = null; }
+    });
+    const dl2 = document.createElement('datalist'); dl2.id = 'lista-cidades'; box.append(dl2);
+    const uf = $('#f-uf'); if (uf) { uf.addEventListener('change', () => carregarCidades(uf.value)); if (uf.value) carregarCidades(uf.value); }
+    window.scrollTo(0, 0);
+  }
+
+  // ---- CEP (ViaCEP) e cidades (IBGE): ajudam a preencher; se falharem, a pessoa digita.
+  async function buscarCep(valor) {
+    const d = soDigitos(valor);
+    try {
+      const resp = await fetch('https://viacep.com.br/ws/' + d + '/json/');
+      const j = await resp.json();
+      if (j.erro || $('#f-cep') === null || soDigitos($('#f-cep').value) !== d) return;
+      const poe = (id, v) => { const el = $('#f-' + id); if (el && v && !el.value) { el.value = v; limparErro(id); } };
+      poe('logr', j.logradouro); poe('bairro', j.bairro);
+      if (j.uf && $('#f-uf')) { $('#f-uf').value = j.uf; await carregarCidades(j.uf); }
+      const cid = $('#f-cidade'); if (cid && j.localidade) { cid.value = j.localidade; limparErro('cidade'); }
+    } catch (e) { /* sem internet para o ViaCEP: a pessoa preenche à mão */ }
+  }
+  async function carregarCidades(uf) {
+    const lista = $('#lista-cidades'); if (!lista || !uf) return;
+    try {
+      if (!cidadesCache[uf]) {
+        const resp = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/' + uf + '/municipios?orderBy=nome');
+        cidadesCache[uf] = (await resp.json()).map(m => m.nome);
+      }
+      lista.replaceChildren(...cidadesCache[uf].map(n => { const o = document.createElement('option'); o.value = n; return o; }));
+    } catch (e) { lista.replaceChildren(); }
+  }
+
+  // ---- salvar
+  $('#form-dados').addEventListener('submit', async e => {
+    e.preventDefault();
+    msg($('#msg-salvar'), ''); msg($('#msg-geral'), '');
+    CAMPOS.forEach(c => limparErro(c.id));
+    const valores = {};
+    dadosPortal.campos.forEach(c => { const el = $('#f-' + c); valores[c] = el ? el.value : ''; });
+    const vazios = dadosPortal.campos.filter(c => String(valores[c]).trim() === '');
+    vazios.forEach(c => marcarErro(c, 'Preencha este campo.'));
+    if (vazios.length) { msg($('#msg-salvar'), 'Faltam ' + vazios.length + ' campo(s). Confira os avisos em vermelho.'); $('#f-' + vazios[0]).focus(); return; }
+    const b = $('#btn-salvar'); b.disabled = true; b.textContent = 'Salvando…';
+    try {
+      const r = await api('salvar', { sessao, valores });
+      desenhar(r);
+      const m = $('#msg-geral'); m.className = 'msg ok'; m.textContent = 'Dados salvos. Obrigado!';
+    } catch (x) {
+      if (x.codigo === 'VALIDACAO' && x.detalhes) {
+        let primeiro = null;
+        Object.keys(x.detalhes).forEach(c => { marcarErro(c, x.detalhes[c][0]); primeiro = primeiro || c; });
+        msg($('#msg-salvar'), 'Corrija os campos em vermelho.'); if (primeiro && $('#f-' + primeiro)) $('#f-' + primeiro).focus();
+      } else tratarErro(x, $('#msg-salvar'));
+    } finally { b.disabled = false; b.textContent = 'Salvar meus dados'; }
+  });
+
+  // ---- "Algo está errado"
+  const dlg = $('#dlg-errado');
+  $('#btn-errado').addEventListener('click', () => { $('#txt-errado').value = ''; $('#e-errado').textContent = ''; dlg.showModal(); });
+  $('#btn-cancelar-errado').addEventListener('click', () => dlg.close());
+  $('#form-errado').addEventListener('submit', async e => {
+    e.preventDefault();
+    const b = $('#btn-enviar-errado'); b.disabled = true; b.textContent = 'Enviando…';
+    try {
+      await api('reportar', { sessao, mensagem: $('#txt-errado').value });
+      dlg.close();
+      const m = $('#msg-geral'); m.className = 'msg ok'; m.textContent = 'Aviso enviado à coordenação. Obrigado!'; window.scrollTo(0, 0);
+    } catch (x) {
+      if (x.codigo === 'TOKEN') { dlg.close(); tratarErro(x); return; }
+      $('#e-errado').textContent = (x.detalhes && x.detalhes.mensagem && x.detalhes.mensagem[0]) || x.erro || 'Não foi possível enviar.';
+    } finally { b.disabled = false; b.textContent = 'Enviar'; }
+  });
+</script>
+</body>
+</html>
