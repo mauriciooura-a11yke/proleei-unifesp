@@ -367,6 +367,7 @@
   // ---------------------------------------------------------------- Menu
   const ITENS_MENU = [
     { id: 'pessoas', rotulo: 'Pessoas' },
+    { id: 'articuladores', rotulo: 'Articuladores' },
     { id: 'fes', rotulo: 'FEs' },
     { id: 'fms', rotulo: 'FMs' },
     { id: 'cursistas', rotulo: 'Cursistas' },
@@ -376,7 +377,7 @@
     { id: 'lote', rotulo: 'Importação em lote' },
     { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { pessoas: () => abrirPessoas(''), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes() };
+  const TELAS = { pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes() };
 
   function desenharMenu(atual) {
     $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
@@ -1223,7 +1224,7 @@
 
 
 
-  async function abrirFicha(pessoa) {
+  async function abrirFicha(pessoa, papelInicial) {
     const dlg = $('#dlg-papeis');
     const nova = !pessoa;
     dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado' }, 'Carregando…')));
@@ -1274,7 +1275,7 @@
     const errs = {};
     const err = id => { const d = h('div', { id: 'e-' + id, class: 'erro-campo', role: 'alert' }); errs[id] = d; return d; };
     const errPapeis = err('papeis');
-    const sel = new Set(ativos);
+    const sel = new Set(nova && papelInicial ? [papelInicial] : ativos);
     const colet = {};                           // papel -> () => detalhes
     const blocos = {};
 
@@ -1337,6 +1338,10 @@
           v && v.ativo === 'NAO' ? h('span', { class: 'dica' }, 'inativo') : null),
         corpo);
     });
+    // Cadastro vindo de uma tela por papel: só esse papel aparece; os outros ficam escondidos (exceção).
+    const exceto = nova && papelInicial ? linhas.filter(l => l.dataset.papel !== papelInicial) : [];
+    const blocoOutros = exceto.length ? h('details', { id: 'outros-papeis', style: 'margin-top:8px' },
+      h('summary', { style: 'cursor:pointer' }, 'Esta pessoa também tem outro papel? (exceção)'), ...exceto) : null;
 
     // ---- ações
     const erroGeral = h('div', { class: 'erro-geral', role: 'alert' });
@@ -1402,7 +1407,7 @@
 
     const secao = t => h('h3', { style: 'margin:16px 0 8px;font-size:1rem' }, t);
     dlg.replaceChildren(h('div', { class: 'conteudo' },
-      h('h2', { id: 'dlg-papeis-titulo' }, nova ? 'Nova pessoa' : pessoa.nome),
+      h('h2', { id: 'dlg-papeis-titulo' }, nova ? (papelInicial ? 'Nova ' + (ROTULO_PAPEL[papelInicial] || papelInicial) : 'Nova pessoa') : pessoa.nome),
       !nova ? h('div', { class: 'meta' }, `Última alteração: ${fmtData(pessoa.alterado_em)} por ${pessoa.alterado_por || '—'}`) : null,
       inativa ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar papéis.') : null,
       erroGeral,
@@ -1410,7 +1415,7 @@
       campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el,
       secao('Papéis neste ciclo'),
       h('p', { class: 'dica' }, 'Marque os papéis da pessoa e preencha os detalhes. Desmarcar inativa o papel (nada é apagado).'),
-      errPapeis, ...linhas,
+      errPapeis, ...linhas.filter(l => exceto.indexOf(l) < 0), blocoOutros,
       h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', id: 'btn-fechar-ficha', onclick: () => dlg.close() }, 'Cancelar'), salvar)));
     campos[nova ? 'cpf' : 'nome'].inp.focus();
   }
@@ -1421,12 +1426,14 @@
 
   // Telas por papel: a mesma lista de Pessoas com o papel fixo e colunas próprias (relações de FE, FM e cursista).
   const VISOES_ = {
-    '':         { titulo: 'Pessoas', sub: 'Cadastro único de pessoas. Use o botão Abrir para ver e editar a ficha: dados, papéis (articulador, FE, FM, cursista), FE/FM e município. Macro-polo e polo são da FE; FM e cursista herdam.' },
-    'FE':       { titulo: 'FEs', sub: 'Formadoras de Escola (FE) do ciclo. O macro-polo e o polo são definidos na ficha da FE; as FMs e cursistas herdam.',
+    '':         { novo: '+ Nova pessoa', titulo: 'Pessoas', sub: 'Cadastro único de pessoas. Use o botão Abrir para ver e editar a ficha: dados, papéis (articulador, FE, FM, cursista), FE/FM e município. Macro-polo e polo são da FE; FM e cursista herdam.' },
+    'articulador': { novo: '+ Novo articulador', titulo: 'Articuladores', sub: 'Articuladores do ciclo. A relação com municípios é informativa e opcional; não há macro-polo nem polo.',
+                  colunas: ['Nome', 'CPF', 'E-mail', 'Municípios'], celulas: p => [((p.rel || {}).municipios || []).join(', ') || '—'] },
+    'FE':       { novo: '+ Nova FE', titulo: 'FEs', sub: 'Formadoras de Escola (FE) do ciclo. O macro-polo e o polo são definidos na ficha da FE; as FMs e cursistas herdam.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'Macro-polo', 'Polo', 'FMs', 'Cursistas'], celulas: p => [(p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).fms || 0), String((p.rel || {}).cursistas || 0)] },
-    'FM':       { titulo: 'FMs', sub: 'Formadoras Municipais (FM). Cada FM tem uma FE e um município; o macro-polo e o polo vêm da FE.',
+    'FM':       { novo: '+ Nova FM', titulo: 'FMs', sub: 'Formadoras Municipais (FM). Cada FM tem uma FE e um município; o macro-polo e o polo vêm da FE.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'FE', 'Município', 'Macro-polo', 'Polo', 'Cursistas'], celulas: p => [(p.rel || {}).fe || 'Sem FE', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', String((p.rel || {}).cursistas || 0)] },
-    'cursista': { titulo: 'Cursistas', sub: 'Cursistas do ciclo. Cada cursista tem uma FM; FE, município, macro-polo e polo vêm dela.',
+    'cursista': { novo: '+ Nova cursista', titulo: 'Cursistas', sub: 'Cursistas do ciclo. Cada cursista tem uma FM; FE, município, macro-polo e polo vêm dela.',
                   colunas: ['Nome', 'CPF', 'E-mail', 'FM', 'FE', 'Município', 'Macro-polo', 'Polo'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—'] }
   };
 
@@ -1441,7 +1448,7 @@
     });
     $('#conteudo').replaceChildren(
       cabecalhoPagina(visao.titulo, visao.sub,
-        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => abrirFicha(null) }, '+ Nova pessoa')),
+        h('button', { class: 'btn primario', type: 'button', id: 'btn-nova', onclick: () => abrirFicha(null, fixo || undefined) }, visao.novo)),
       h('div', { class: 'barra' }, busca, filtroAtivo(P.ativo, v => { P.ativo = v; P.pagina = 1; carregarPessoas(); })),
       h('div', { class: 'barra', id: 'filtros-pessoas' },
         fixo ? null : h('label', {}, 'Papel ', h('select', { id: 'filtro-papel', onchange: e => { P.papel = e.target.value; P.pagina = 1; carregarPessoas(); } },
