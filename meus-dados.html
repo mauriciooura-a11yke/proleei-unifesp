@@ -16,7 +16,8 @@
   label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: .95rem; }
   input, select, textarea { width: 100%; padding: 11px 12px; border: 1px solid var(--borda); border-radius: 8px; font: inherit; background: #fff; }
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--azul); border-color: var(--azul); }
-  input[readonly] { background: #f8f9fa; color: var(--suave); }
+  input[readonly], select:disabled { background: #f1f3f4; color: var(--suave); cursor: not-allowed; }
+  .st { color: var(--suave); font-size: .88rem; min-height: 1.1em; margin-top: 2px; }
   .erro-campo { color: var(--erro); font-size: .88rem; min-height: 1.1em; margin-top: 2px; }
   .invalido { border-color: var(--erro); }
   .linha2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .linha2 > div { min-width: 0; }
@@ -71,12 +72,21 @@
       <p class="dica" style="margin-top:12px">Estes dados só a coordenação altera. Se algo estiver errado, <button type="button" class="link" id="btn-errado">avise aqui</button>.</p>
     </div>
 
-    <form id="form-dados" class="cartao" novalidate autocomplete="off">
-      <h2 style="margin-top:0">Complete seu cadastro</h2>
-      <p class="dica">Todos os campos são obrigatórios. Os dados serão usados apenas na gestão do PROLEEI e na emissão de certificados.</p>
+    <section id="resumo" class="cartao oculto">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">Meus dados cadastrados</h2>
+        <button type="button" class="sec" id="btn-editar">Editar meus dados</button>
+      </div>
+      <dl style="margin-top:12px" id="lista-resumo"></dl>
+    </section>
+
+    <form id="form-dados" class="cartao oculto" novalidate autocomplete="off">
+      <h2 style="margin-top:0" id="titulo-form">Complete seu cadastro</h2>
+      <p class="dica">Todos os campos são obrigatórios. Informe o CEP primeiro: rua, bairro, cidade e UF são preenchidos por ele e não podem ser alterados à mão. Os dados serão usados apenas na gestão do PROLEEI e na emissão de certificados.</p>
       <div id="campos"></div>
       <div id="msg-salvar" class="msg erro oculto" role="alert"></div>
       <button class="primario" id="btn-salvar" type="submit">Salvar meus dados</button>
+      <button class="link oculto" id="btn-cancelar-edicao" type="button" style="display:block;margin:12px auto 0">Cancelar e voltar</button>
     </form>
     <div style="text-align:center;margin:10px 0 30px"><button class="link" id="btn-sair" type="button">Sair</button></div>
   </section>
@@ -116,6 +126,8 @@
     { id: 'estadofacul', rotulo: 'UF da faculdade', tipo: 'select', opc: 'uf' }
   ];
 
+  const ROT = Object.fromEntries(CAMPOS.map(c => [c.id, c.rotulo]));
+  const ENDERECO = ['logr', 'bairro', 'uf', 'cidade'];
   let sessao = null, dadosPortal = null, ocupado = 0, cidadesCache = {};
 
   async function api(acao, dados) {
@@ -187,8 +199,14 @@
       el = document.createElement('input'); el.type = 'text'; el.value = valor || '';
       if (c.ph) el.placeholder = c.ph;
       if (c.tipo === 'tel') { el.inputMode = 'tel'; el.maxLength = 15; el.addEventListener('input', () => { el.value = maskCel(el.value); }); }
-      if (c.tipo === 'cep') { el.inputMode = 'numeric'; el.maxLength = 9; el.addEventListener('input', () => { el.value = maskCep(el.value); if (soDigitos(el.value).length === 8) buscarCep(el.value); }); }
-      if (c.tipo === 'cidade') { el.setAttribute('list', 'lista-cidades'); el.autocomplete = 'off'; }
+      if (c.tipo === 'cep') {
+        el.inputMode = 'numeric'; el.maxLength = 9;
+        el.addEventListener('input', () => {
+          el.value = maskCep(el.value);
+          if (soDigitos(el.value).length === 8) buscarCep(el.value);
+          else { limparEndereco(); status('Informe o CEP para preencher o endereço.'); }
+        });
+      }
       if (c.id === 'logrnumero') el.maxLength = 12;
       if (c.id === 'logr' || c.id === 'faculdade' || c.id === 'curso' || c.id === 'bairro') el.maxLength = 120;
     }
@@ -196,6 +214,7 @@
     el.addEventListener('input', () => limparErro(c.id)); el.addEventListener('change', () => limparErro(c.id));
     caixa.append(el);
     const er = document.createElement('div'); er.className = 'erro-campo'; er.id = 'e-' + c.id; er.setAttribute('role', 'alert'); caixa.append(er);
+    if (c.tipo === 'cep') { const st = document.createElement('div'); st.className = 'st'; st.id = 'st-cep'; st.setAttribute('role', 'status'); caixa.append(st); }
     return caixa;
   }
   function limparErro(id) { const e = $('#e-' + id); if (e) e.textContent = ''; const f = $('#f-' + id); if (f) f.classList.remove('invalido'); }
@@ -221,33 +240,55 @@
         linhaPar.append(campo);
       } else { box.append(campo); linhaPar = null; }
     });
-    const dl2 = document.createElement('datalist'); dl2.id = 'lista-cidades'; box.append(dl2);
-    const uf = $('#f-uf'); if (uf) { uf.addEventListener('change', () => carregarCidades(uf.value)); if (uf.value) carregarCidades(uf.value); }
+    // Endereço vem do CEP: começa travado; destrava só o que o ViaCEP não souber (ex.: CEP geral sem rua).
+    if ($('#f-cep')) {
+      travarEndereco(true);
+      ENDERECO.forEach(id => { const el = $('#f-' + id); if (el && el.tagName === 'INPUT') el.placeholder = 'Preenchido pelo CEP'; });
+      if (soDigitos($('#f-cep').value).length === 8) buscarCep($('#f-cep').value);
+      else status('Informe o CEP para preencher o endereço.');
+    }
+    // Resumo (revisão) quando o cadastro está completo; formulário quando faltam dados.
+    const lr = $('#lista-resumo'); lr.replaceChildren();
+    r.campos.forEach(c => {
+      const dt = document.createElement('dt'); dt.textContent = ROT[c]; const dd = document.createElement('dd'); dd.textContent = r.valores[c] || '—'; lr.append(dt, dd);
+    });
+    $('#btn-cancelar-edicao').classList.toggle('oculto', !r.completo);
+    $('#titulo-form').textContent = r.completo ? 'Editar meus dados' : 'Complete seu cadastro';
+    modo(r.completo ? 'resumo' : 'form');
     window.scrollTo(0, 0);
   }
+  function modo(m) { mostrar('#resumo', m === 'resumo'); mostrar('#form-dados', m === 'form'); }
+  $('#btn-editar').addEventListener('click', () => { msg($('#msg-geral'), ''); $('#msg-geral').className = ''; desenhar(dadosPortal); modo('form'); window.scrollTo(0, 0); });
+  $('#btn-cancelar-edicao').addEventListener('click', () => { desenhar(dadosPortal); });
 
-  // ---- CEP (ViaCEP) e cidades (IBGE): ajudam a preencher; se falharem, a pessoa digita.
+  // ---- CEP (ViaCEP): rua, bairro, cidade e UF vêm do CEP e ficam travados. O servidor confere de novo ao salvar.
+  function status(t) { const e = $('#st-cep'); if (e) e.textContent = t || ''; }
+  function travarEndereco(travar, quais) {
+    (quais || ENDERECO).forEach(id => { const el = $('#f-' + id); if (!el) return; if (el.tagName === 'SELECT') el.disabled = travar; else el.readOnly = travar; });
+  }
+  function limparEndereco() { ENDERECO.forEach(id => { const el = $('#f-' + id); if (el) el.value = ''; limparErro(id); }); travarEndereco(true); }
   async function buscarCep(valor) {
     const d = soDigitos(valor);
+    status('Consultando o CEP…'); limparErro('cep');
+    let j;
     try {
       const resp = await fetch('https://viacep.com.br/ws/' + d + '/json/');
-      const j = await resp.json();
-      if (j.erro || $('#f-cep') === null || soDigitos($('#f-cep').value) !== d) return;
-      const poe = (id, v) => { const el = $('#f-' + id); if (el && v && !el.value) { el.value = v; limparErro(id); } };
-      poe('logr', j.logradouro); poe('bairro', j.bairro);
-      if (j.uf && $('#f-uf')) { $('#f-uf').value = j.uf; await carregarCidades(j.uf); }
-      const cid = $('#f-cidade'); if (cid && j.localidade) { cid.value = j.localidade; limparErro('cidade'); }
-    } catch (e) { /* sem internet para o ViaCEP: a pessoa preenche à mão */ }
-  }
-  async function carregarCidades(uf) {
-    const lista = $('#lista-cidades'); if (!lista || !uf) return;
-    try {
-      if (!cidadesCache[uf]) {
-        const resp = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/' + uf + '/municipios?orderBy=nome');
-        cidadesCache[uf] = (await resp.json()).map(m => m.nome);
-      }
-      lista.replaceChildren(...cidadesCache[uf].map(n => { const o = document.createElement('option'); o.value = n; return o; }));
-    } catch (e) { lista.replaceChildren(); }
+      j = await resp.json();
+    } catch (e) {
+      if (!$('#f-cep') || soDigitos($('#f-cep').value) !== d) return;
+      travarEndereco(false);   // sem ViaCEP: a pessoa preenche à mão (o servidor confere, se conseguir)
+      status('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
+      return;
+    }
+    if (!$('#f-cep') || soDigitos($('#f-cep').value) !== d) return;   // o CEP mudou enquanto consultava
+    if (j.erro) { limparEndereco(); status(''); marcarErro('cep', 'CEP não encontrado. Confira os números.'); return; }
+    const poe = (id, v) => { const el = $('#f-' + id); if (el) { el.value = v || ''; limparErro(id); } };
+    poe('logr', j.logradouro); poe('bairro', j.bairro); poe('cidade', j.localidade); poe('uf', j.uf);
+    travarEndereco(true);
+    // CEP geral (sem rua/bairro): libera só o que o ViaCEP não trouxe.
+    const livres = ENDERECO.filter(id => (id === 'logr' && !j.logradouro) || (id === 'bairro' && !j.bairro));
+    travarEndereco(false, livres);
+    status(livres.length ? 'Este CEP não traz ' + (livres.length === 2 ? 'rua nem bairro' : livres[0] === 'logr' ? 'a rua' : 'o bairro') + '. Preencha o que faltar.' : 'Endereço preenchido pelo CEP.');
   }
 
   // ---- salvar
