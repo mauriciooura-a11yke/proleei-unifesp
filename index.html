@@ -257,7 +257,21 @@
   }
 
   // ------------------------------------------------------------ Servidor
+  // Macro-polos e polos mudam pouco e são pedidos em várias telas: uma busca só, guardada por 5 minutos.
+  // Qualquer criação/edição de polo, macro-polo ou município descarta a cópia.
+  let LOCAIS_ = null;
+  function obterLocais() {
+    if (LOCAIS_ && Date.now() - LOCAIS_.em < 300000) return LOCAIS_.p;
+    const p = Promise.all([api('macropolos.listar', { ativo: '' }), api('polos.listar', { ativo: '' })])
+      .then(([m, pl]) => ({ macros: m.itens, polos: pl.itens }));
+    LOCAIS_ = { em: Date.now(), p };
+    p.catch(() => { if (LOCAIS_ && LOCAIS_.p === p) LOCAIS_ = null; });
+    return p;
+  }
+  const soAtivos = lista => lista.filter(x => x.ativo !== 'NAO');
+
   async function api(acao, dados) {
+    if (/^(polos|macropolos|municipios)\./.test(acao) && !/\.listar$/.test(acao)) LOCAIS_ = null;
     let resp, j;
     try {
       // text/plain evita o "preflight" do navegador, que o Apps Script não atende.
@@ -314,6 +328,7 @@
   function sessaoEncerrada(mensagem) {
     estado.token = null;
     estado.usuario = null;
+    LOCAIS_ = null;
     document.querySelectorAll('dialog[open]').forEach(d => d.close());
     $('#app').hidden = true;
     $('#tela-login').hidden = false;
@@ -699,8 +714,8 @@
   }
   async function carregarLocaisLote() {
     try {
-      const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
-      L_.macros = m.itens; L_.polos = p.itens;
+      const loc = await obterLocais();
+      L_.macros = soAtivos(loc.macros); L_.polos = soAtivos(loc.polos);
     } catch (e) { aviso(e.message || 'Não foi possível carregar os polos.', 'erro'); }
     $('#lote-macro').replaceChildren(h('option', { value: '' }, 'Escolha…'),
       ...L_.macros.map(x => h('option', { value: x.id, selected: x.id === L_.macropolo_id }, x.nome)));
@@ -837,8 +852,8 @@
       h('div', { id: 'vinc-painel' }));
     if (!VT_.macros.length) {
       try {
-        const [m, p] = await Promise.all([api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })]);
-        VT_.macros = m.itens; VT_.polos = p.itens;
+        const loc = await obterLocais();
+        VT_.macros = soAtivos(loc.macros); VT_.polos = soAtivos(loc.polos);
       } catch (e) { aviso(e.message || 'Não foi possível carregar os polos.', 'erro'); }
     }
     if (VT_.aba === 'atribuir') desenharAtribuir();
@@ -1188,10 +1203,8 @@
     if (!dlg.open) dlg.showModal();
     let vinculos = [], macros = [], polos = [];
     try {
-      const reqs = [api('macropolos.listar', { ativo: 'SIM' }), api('polos.listar', { ativo: 'SIM' })];
-      if (!nova) reqs.push(api('vinculos.listar', { pessoa_id: pessoa.id, porPagina: 50 }));
-      const [m, p, v] = await Promise.all(reqs);
-      macros = m.itens; polos = p.itens; vinculos = v ? v.itens : [];
+      const [loc, v] = await Promise.all([obterLocais(), nova ? null : api('vinculos.listar', { pessoa_id: pessoa.id, porPagina: 50 })]);
+      macros = soAtivos(loc.macros); polos = soAtivos(loc.polos); vinculos = v ? v.itens : [];
     } catch (e) {
       if (e.codigo !== 'TOKEN') dlg.replaceChildren(h('div', { class: 'conteudo' }, h('div', { class: 'estado erro', role: 'alert' }, e.erro || 'Não foi possível abrir a ficha.'),
         h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Fechar'))));
@@ -1401,9 +1414,7 @@
       h('div', { class: 'cartao', id: 'lista' }));
     desenharFiltroMacro();
     carregarPessoas();
-    if (!P.macros.length) {
-      Promise.all([api('macropolos.listar', {}), api('polos.listar', {})]).then(([m, p]) => { P.macros = m.itens; P.polos = p.itens; desenharFiltroMacro(); }).catch(() => {});
-    }
+    obterLocais().then(loc => { P.macros = loc.macros; P.polos = loc.polos; desenharFiltroMacro(); }).catch(() => {});
   }
 
   function desenharFiltroMacro() {
