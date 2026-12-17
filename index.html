@@ -271,32 +271,23 @@
   }
   const soAtivos = lista => lista.filter(x => x.ativo !== 'NAO');
 
-  // Lista pública de municípios (id = código IBGE) servida pelo GitHub Pages: busca instantânea, sem chamar o Apps Script.
-  // Se o arquivo não existir, a busca cai para o servidor, como antes.
-  let MUN_ESTATICO_ = null;
-  function municipiosEstaticos() {
-    if (MUN_ESTATICO_ === null) {
-      MUN_ESTATICO_ = fetch('dados/municipios.json')
-        .then(r => r.ok ? r.json() : Promise.reject(new Error('sem arquivo')))
-        .then(l => Array.isArray(l) && l.length ? l.map(m => ({ id: String(m.id), uf: m.uf, nome: m.nome, _b: semAcento(m.nome) })) : false)
-        .catch(() => false);
-    }
-    return MUN_ESTATICO_;
+  // Listas completas para as listas suspensas (FEs, FMs, municípios): uma chamada, guardada por 2 minutos.
+  // Qualquer gravação invalida o cache, para a lista nunca ficar velha depois de um cadastro.
+  let OPCOES_ = {};
+  function listaGuardada(chave, buscar) {
+    const g = OPCOES_[chave];
+    if (g && Date.now() - g.em < 120000) return g.p;
+    const p = buscar();
+    OPCOES_[chave] = { em: Date.now(), p };
+    p.catch(() => { if (OPCOES_[chave] && OPCOES_[chave].p === p) delete OPCOES_[chave]; });
+    return p;
   }
-  async function buscarMunicipios(texto) {
-    const est = await municipiosEstaticos();
-    if (est) {
-      const q = semAcento(texto);
-      const achados = est.filter(m => !q || m._b.includes(q));
-      achados.sort((a, b) => (a._b.startsWith(q) ? 0 : 1) - (b._b.startsWith(q) ? 0 : 1) || (a._b < b._b ? -1 : 1));
-      return achados.slice(0, 8).map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf }));
-    }
-    return (await api('municipios.listar', { busca: texto, ativo: 'SIM', porPagina: 8 })).itens
-      .map(m => ({ id: m.id, nome: m.nome, rotulo: m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : '') }));
-  }
+  const obterVinculos = papel => listaGuardada('v-' + papel, async () => (await api('vinculos.buscar', { papel, busca: '', todos: true })).itens);
+  const obterMunicipios = () => listaGuardada('mun', async () => (await api('municipios.listar', { ativo: 'SIM', todos: true })).itens);
 
   async function api(acao, dados) {
     if (/^(polos|macropolos|municipios)\./.test(acao) && !/\.listar$/.test(acao)) LOCAIS_ = null;
+    if (!/\.(listar|buscar|membros|obter|exportar|opcoesFiltro)$/.test(acao)) OPCOES_ = {};
     let resp, j;
     try {
       // text/plain evita o "preflight" do navegador, que o Apps Script não atende.
@@ -841,35 +832,10 @@
     sub: { papel: 'FM', origem: '', destino: '', inativar: true, verificado: null },
     plan: { papel: 'cursista', reatribuir: false, verificado: null, ocupado: false } };
 
-  /** Seletor de um vínculo ativo (FM ou FE): busca por nome ou CPF, mostra o escolhido e permite trocar. */
+  /** Lista suspensa de um vínculo ativo (FM ou FE); aoMudar recebe o id ('' se nada escolhido). */
   function seletorDeVinculo(o) {
-    let escolhido = null;
-    const area = h('div', { id: 'sel-' + o.id });
-    const desenhar = () => {
-      if (escolhido) {
-        area.replaceChildren(h('div', { class: 'escolhido', 'data-id': escolhido.id }, h('span', {}, escolhido.nome + ' — ' + escolhido.cpf),
-          h('button', { class: 'btn mini', type: 'button', onclick: () => { escolhido = null; desenhar(); o.aoMudar(''); } }, 'Trocar')));
-        return;
-      }
-      const entrada = h('input', { type: 'search', id: 'busca-' + o.id, placeholder: 'Buscar ' + o.papel + ' por nome ou CPF…', autocomplete: 'off', 'aria-label': 'Buscar ' + o.papel });
-      const lista = h('div', { class: 'opcoes', id: 'opcoes-' + o.id, hidden: true });
-      let seq = 0;
-      const pesquisar = async () => {
-        const mine = ++seq;
-        let r;
-        try { r = await api('vinculos.buscar', { papel: o.papel, busca: entrada.value.trim() }); } catch (e) { return; }
-        if (mine !== seq) return;
-        lista.hidden = false;
-        lista.replaceChildren(...(r.itens.length ? r.itens.map(v => h('button', { type: 'button', class: 'opcao',
-          onclick: () => { escolhido = { id: v.id, nome: v.pessoa_nome, cpf: v.pessoa_cpf }; desenhar(); o.aoMudar(v.id); } },
-          v.pessoa_nome + ' — ' + v.pessoa_cpf + (v.polo ? ' · ' + v.polo.nome : '') + (v.municipio ? ' · ' + v.municipio.nome : ''))) : [h('div', { class: 'vazio' }, 'Nada encontrado.')]));
-      };
-      entrada.addEventListener('input', debounce(pesquisar, 300));
-      entrada.addEventListener('focus', () => { if (lista.hidden) pesquisar(); });
-      area.replaceChildren(entrada, lista);
-    };
-    desenhar();
-    return { el: h('div', { class: 'campo' }, h('label', {}, o.rotulo), area) };
+    const sel = seletorVinculo({ id: o.id, rotulo: o.rotulo, papel: o.papel, aoMudar: x => o.aoMudar(x ? x.id : '') });
+    return { el: sel.el };
   }
 
   async function abrirVinculacoes() {
@@ -1184,46 +1150,37 @@
   };
 
   /** Caixa de busca com lista de resultados clicáveis. buscar(texto) -> [{id, rotulo}] */
-  function seletorBusca(o) {
-    const entrada = h('input', { type: 'search', id: 'busca-' + o.id, placeholder: o.placeholder, autocomplete: 'off', 'aria-label': o.placeholder });
-    const lista = h('div', { class: 'opcoes', id: 'opcoes-' + o.id, hidden: true });
-    let seq = 0;
-    const pesquisar = async () => {
-      const mine = ++seq;
-      let itens;
-      try { itens = await o.buscar(entrada.value.trim()); } catch (e) { if (e.codigo !== 'TOKEN') { lista.hidden = false; lista.replaceChildren(h('div', { class: 'vazio' }, e.erro || 'Erro na busca.')); } return; }
-      if (mine !== seq) return;               // resposta antiga
-      lista.hidden = false;
-      lista.replaceChildren(...(itens.length ? itens.map(i => h('button', { type: 'button', class: 'opcao', onclick: () => { o.aoEscolher(i); entrada.value = ''; lista.hidden = true; } }, i.rotulo))
-        : [h('div', { class: 'vazio' }, 'Nada encontrado.')]));
-    };
-    entrada.addEventListener('input', debounce(pesquisar, 300));
-    entrada.addEventListener('focus', () => { if (lista.hidden) pesquisar(); });
-    return { el: h('div', {}, entrada, lista) };
-  }
-
-  /** Seletor de um vínculo ativo de um papel (mostra o escolhido e permite trocar). */
+  /** Lista suspensa de vínculos ativos de um papel (FE/FM): nome — CPF · município · polo. aoMudar recebe o vínculo ou null. */
   function seletorVinculo(o) {
-    let escolhido = o.inicial ? { id: o.inicial.id, nome: o.inicial.nome, cpf: o.inicial.cpf } : null;
-    const area = h('div', { id: 'sel-' + o.id });
-    const desenhar = () => {
-      if (escolhido) {
-        area.replaceChildren(h('div', { class: 'escolhido', 'data-id': escolhido.id }, h('span', {}, escolhido.nome + (escolhido.cpf ? ' — ' + escolhido.cpf : '')),
-          h('button', { class: 'btn mini', type: 'button', onclick: () => { escolhido = null; desenhar(); if (o.aoMudar) o.aoMudar(null); } }, 'Trocar')));
-      } else {
-        const b = seletorBusca({ id: o.id, placeholder: 'Buscar ' + o.papel + ' por nome ou CPF…',
-          buscar: async t => (await api('vinculos.buscar', { papel: o.papel, busca: t })).itens.map(v => ({
-            id: v.id, nome: v.pessoa_nome, cpf: v.pessoa_cpf, vinculo: v,
-            rotulo: v.pessoa_nome + ' — ' + v.pessoa_cpf + (o.extra ? (o.extra(v) ? ' · ' + o.extra(v) : '') : (v.papel === 'articulador' ? ' · ' + v.municipios.map(m => m.nome).join(', ') : '')) })),
-          aoEscolher: i => { escolhido = { id: i.id, nome: i.nome, cpf: i.cpf }; desenhar(); if (o.aoMudar) o.aoMudar(i.vinculo); } });
-        area.replaceChildren(b.el);
-      }
+    const sel = h('select', { id: o.id, 'aria-label': o.rotulo || o.papel, disabled: true }, h('option', { value: '' }, 'Carregando…'));
+    let itens = [];
+    const detalhe = v => o.extra ? o.extra(v) : [v.municipio && v.municipio.nome, v.polo && v.polo.nome].filter(Boolean).join(' · ');
+    const preencher = () => {
+      const opts = [h('option', { value: '' }, 'Selecione ' + (o.papel === 'FE' ? 'a FE' : 'a FM') + '…')];
+      if (o.inicial && !itens.some(v => v.id === o.inicial.id)) opts.push(h('option', { value: o.inicial.id }, o.inicial.nome + (o.inicial.cpf ? ' — ' + o.inicial.cpf : '') + ' (inativa)'));
+      itens.forEach(v => opts.push(h('option', { value: v.id }, v.pessoa_nome + ' — ' + v.pessoa_cpf + (detalhe(v) ? ' · ' + detalhe(v) : ''))));
+      sel.replaceChildren(...opts); sel.disabled = false; sel.value = o.inicial ? o.inicial.id : '';
     };
-    desenhar();
-    return { el: h('div', { class: 'campo' }, h('label', {}, o.rotulo), area, o.erro), valor: () => (escolhido ? escolhido.id : '') };
+    obterVinculos(o.papel).then(l => { itens = l; preencher(); })
+      .catch(() => sel.replaceChildren(h('option', { value: '' }, 'Não foi possível carregar a lista')));
+    sel.addEventListener('change', () => { if (o.aoMudar) o.aoMudar(itens.find(v => v.id === sel.value) || null); });
+    return { el: h('div', { class: 'campo' }, h('label', { for: o.id }, o.rotulo), sel, o.erro), valor: () => sel.value };
   }
 
-
+  /** Lista suspensa de municípios ativos (nome — UF · polo). aoMudar recebe o município ou null. */
+  function seletorMunicipio(o) {
+    const sel = h('select', { id: o.id, 'aria-label': o.rotulo || 'Município', disabled: true }, h('option', { value: '' }, 'Carregando…'));
+    let itens = [];
+    obterMunicipios().then(l => {
+      itens = l;
+      const opts = [h('option', { value: '' }, 'Selecione o município…')];
+      if (o.inicial && !itens.some(m => m.id === o.inicial.id)) opts.push(h('option', { value: o.inicial.id }, o.inicial.nome + ' (inativo)'));
+      itens.forEach(m => opts.push(h('option', { value: m.id }, m.nome + ' — ' + m.uf + (m.polo_nome ? ' · ' + m.polo_nome : ''))));
+      sel.replaceChildren(...opts); sel.disabled = false; sel.value = o.inicial ? o.inicial.id : '';
+    }).catch(() => sel.replaceChildren(h('option', { value: '' }, 'Não foi possível carregar a lista')));
+    sel.addEventListener('change', () => { if (o.aoMudar) o.aoMudar(itens.find(m => m.id === sel.value) || null); });
+    return { el: h('div', { class: 'campo' }, o.rotulo ? h('label', { for: o.id }, o.rotulo) : null, sel, o.erro), valor: () => sel.value, limpar: () => { sel.value = ''; } };
+  }
 
   async function abrirFicha(pessoa, papelInicial) {
     const dlg = $('#dlg-papeis');
@@ -1288,29 +1245,19 @@
         const redesenhar = () => chips.replaceChildren(...Array.from(mun, ([id, nome]) =>
           h('span', { class: 'chip', 'data-id': id }, nome, h('button', { type: 'button', 'aria-label': 'Remover ' + nome, onclick: () => { mun.delete(id); redesenhar(); } }, '×'))));
         redesenhar();
-        const busca = seletorBusca({ id: 'municipios_ids', placeholder: 'Buscar município para adicionar…',
-          buscar: buscarMunicipios,
-          aoEscolher: o => { mun.set(o.id, o.nome); redesenhar(); } });
+        const sMun = seletorMunicipio({ id: 'municipios_ids', rotulo: 'Adicionar município (escolha na lista)',
+          aoMudar: m => { if (m) { mun.set(m.id, m.nome); redesenhar(); } sMun.limpar(); } });
         colet.articulador = () => ({ municipios_ids: Array.from(mun.keys()) });
-        return h('div', {}, chips, busca.el, err('municipios_ids'));
+        return h('div', {}, chips, sMun.el, err('municipios_ids'));
       }
       if (papel === 'FM') {
         const herdado = h('div', { class: 'dica', id: 'polo-herdado-FM' });
         const mostraPolo = pv => { herdado.textContent = pv ? 'Macro-polo › polo (herdados da FE): ' + pv.macropolo_nome + ' › ' + pv.nome + '. Só se altera na ficha da FE.' : 'O macro-polo e o polo vêm da FE escolhida.'; };
         mostraPolo(v ? v.polo : null);
         const sFE = seletorVinculo({ id: 'fe_vinculo_id', rotulo: 'FE da FM', papel: 'FE', inicial: v ? v.fe : null, erro: err('fe_vinculo_id'), aoMudar: x => mostraPolo(x ? x.polo : null) });
-        let munEsc = v && v.municipio ? { id: v.municipio.id, nome: v.municipio.nome } : null;
-        const area = h('div', { id: 'sel-municipio_id' });
-        const desenhaMun = () => {
-          if (munEsc) area.replaceChildren(h('div', { class: 'escolhido', 'data-id': munEsc.id }, h('span', {}, munEsc.nome),
-            h('button', { class: 'btn mini', type: 'button', onclick: () => { munEsc = null; desenhaMun(); } }, 'Trocar')));
-          else area.replaceChildren(seletorBusca({ id: 'municipio_id', placeholder: 'Buscar município…',
-            buscar: buscarMunicipios,
-            aoEscolher: o => { munEsc = { id: o.id, nome: o.nome }; desenhaMun(); } }).el);
-        };
-        desenhaMun();
-        colet.FM = () => ({ fe_vinculo_id: sFE.valor(), municipio_id: munEsc ? munEsc.id : '' });
-        return h('div', {}, sFE.el, herdado, h('div', { class: 'campo' }, h('label', {}, 'Município da FM'), area, err('municipio_id')));
+        const sMunFM = seletorMunicipio({ id: 'municipio_id', rotulo: 'Município da FM', inicial: v && v.municipio ? { id: v.municipio.id, nome: v.municipio.nome } : null, erro: err('municipio_id') });
+        colet.FM = () => ({ fe_vinculo_id: sFE.valor(), municipio_id: sMunFM.valor() });
+        return h('div', {}, sFE.el, herdado, sMunFM.el);
       }
       if (papel === 'cursista') {
         const herdado = h('div', { class: 'dica', id: 'polo-herdado-cursista' });
@@ -1743,20 +1690,9 @@
         h('button', { type: 'button', role: 'tab', id: 'aba-' + id, class: 'aba', 'aria-selected': L.aba === id ? 'true' : 'false',
           onclick: () => { L.aba = id; abrirLocais(); } }, rotulo)));
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Polos e municípios', 'Macro-polo › polo › município. Cada município tem no máximo um polo; cada polo pertence a um macro-polo.',
-        h('button', { class: 'btn', type: 'button', id: 'btn-exportar-mun', title: 'Gera dados/municipios.json (id = código IBGE) para publicar junto do site e acelerar a busca de municípios',
-          onclick: exportarMunicipios }, 'Exportar municípios (JSON)')),
+      cabecalhoPagina('Polos e municípios', 'Macro-polo › polo › município. Cada município tem no máximo um polo; cada polo pertence a um macro-polo.'),
       abas, h('div', { id: 'painel-locais' }));
     if (L.aba === 'macropolos') painelMacropolos(); else if (L.aba === 'polos') painelPolos(); else painelMunicipios();
-  }
-
-  async function exportarMunicipios() {
-    try {
-      const r = await api('municipios.exportar', {});
-      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(r.itens)], { type: 'application/json' })), download: 'municipios.json' });
-      document.body.append(a); a.click(); a.remove();
-      aviso(r.itens.length + ' municípios exportados. Coloque o arquivo na pasta dados/ do site (GitHub Pages).');
-    } catch (e) { if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível exportar.', 'erro'); }
   }
 
   // ---- Macro-polos
