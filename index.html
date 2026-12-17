@@ -1423,7 +1423,7 @@
 
 
   // -------------------------------------------------------------- Pessoas
-  const P = { fixo: '', busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+  const P = { fixo: '', pai_vinculo_id: '', turma_id: '', opcoes: null, busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
 
   // Telas por papel: a mesma lista de Pessoas com o papel fixo e colunas próprias (relações de FE, FM e cursista).
   const VISOES_ = {
@@ -1440,7 +1440,7 @@
 
   function abrirPessoas(fixo) {
     fixo = fixo || '';
-    if (P.fixo !== fixo) { P.fixo = fixo; P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; }
+    if (P.fixo !== fixo) { P.fixo = fixo; P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; P.opcoes = null; }
     const visao = VISOES_[fixo];
     const busca = h('input', {
       type: 'search', id: 'busca', value: P.busca, placeholder: 'Buscar por nome, e-mail ou CPF',
@@ -1455,15 +1455,35 @@
         fixo ? null : h('label', {}, 'Papel ', h('select', { id: 'filtro-papel', onchange: e => { P.papel = e.target.value; P.pagina = 1; carregarPessoas(); } },
           ...[['', 'Todos'], ['articulador', 'Articulador'], ['FE', 'FE'], ['FM', 'FM'], ['cursista', 'Cursista'], ['sem_papel', 'Sem papel']]
             .map(([v, t]) => h('option', { value: v, selected: P.papel === v }, t)))),
+        fixo === 'FM' || fixo === 'cursista' ? h('label', {}, (fixo === 'FM' ? 'FE responsável ' : 'FM responsável '), h('select', { id: 'filtro-pai', onchange: e => { P.pai_vinculo_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
+          h('option', { value: '' }, 'Todas'))) : null,
+        fixo === 'FM' || fixo === 'cursista' ? h('label', {}, 'Turma ', h('select', { id: 'filtro-turma', onchange: e => { P.turma_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
+          h('option', { value: '' }, 'Todas'))) : null,
         h('label', {}, 'Macro-polo ', h('select', { id: 'filtro-macro', onchange: e => { P.macropolo_id = e.target.value; P.polo_id = ''; P.pagina = 1; desenharFiltroPolo(); carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
         h('label', {}, 'Polo ', h('select', { id: 'filtro-polo', onchange: e => { P.polo_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
-        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; abrirPessoas(fixo); } }, 'Limpar filtros')),
+        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; abrirPessoas(fixo); } }, 'Limpar filtros')),
       h('div', { class: 'cartao', id: 'lista' }));
     desenharFiltroMacro();
     carregarPessoas();
+    if (fixo === 'FM' || fixo === 'cursista') carregarOpcoesFiltro(fixo);
     obterLocais().then(loc => { P.macros = loc.macros; P.polos = loc.polos; desenharFiltroMacro(); }).catch(() => {});
+  }
+
+  // Listas suspensas de FE/FM responsável e turma (telas de FMs e cursistas).
+  async function carregarOpcoesFiltro(fixo) {
+    try {
+      if (!P.opcoes || P.opcoes.papel !== fixo) P.opcoes = Object.assign({ papel: fixo }, await api('pessoas.opcoesFiltro', { papel: fixo }));
+    } catch (e) { return; }
+    if (P.fixo !== fixo) return;
+    const pai = $('#filtro-pai'), tur = $('#filtro-turma');
+    if (!pai || !tur) return;
+    pai.replaceChildren(h('option', { value: '' }, 'Todas'), ...P.opcoes.pais.map(x => h('option', { value: x.id }, x.nome)));
+    pai.value = P.pai_vinculo_id;
+    tur.replaceChildren(h('option', { value: '' }, 'Todas'), h('option', { value: 'SEM' }, 'Sem turma'),
+      ...P.opcoes.turmas.map(x => h('option', { value: x.id }, 'Turma ' + x.numero + (x.ativo === 'NAO' ? ' (encerrada)' : ''))));
+    tur.value = P.turma_id;
   }
 
   function desenharFiltroMacro() {
@@ -1481,12 +1501,12 @@
 
   function carregarPessoas() {
     return carregarLista(P,
-      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pagina: P.pagina, porPagina: P.porPagina }),
+      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pai_vinculo_id: P.pai_vinculo_id, turma_id: P.turma_id, pagina: P.pagina, porPagina: P.porPagina }),
       () => desenharCaixa(P, {
         colunas: P.fixo ? VISOES_[P.fixo].colunas.concat(['Situação', 'Última alteração', '']) : ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Macro-polo', 'Polo', 'Situação', 'Última alteração', ''],
         vazio: P.fixo ? 'Nenhum registro neste papel ainda. Dê o papel pela ficha da pessoa, pela importação em lote ou pela tela Vinculações.' : 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',
         semResultado: 'Nenhuma pessoa encontrada com esses filtros.',
-        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== P.fixo || P.macropolo_id !== '' || P.polo_id !== '',
+        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== P.fixo || P.macropolo_id !== '' || P.polo_id !== '' || P.pai_vinculo_id !== '' || P.turma_id !== '',
         recarregar: carregarPessoas, paginado: true,
         irPara: n => { P.pagina = n; carregarPessoas(); },
         linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
@@ -1595,8 +1615,13 @@
     };
     let blocoResp;
     if (t) {
-      blocoResp = h('div', { class: 'meta', id: 'resp-turma' }, (t.tipo === 'FMs' ? 'Turma de FMs da FE ' : 'Turma de cursistas da FM ') + (t.responsavel ? t.responsavel.nome : '—') +
-        (t.polo ? ' · polo ' + t.polo.nome : '') + (t.municipio ? ' · ' + t.municipio : '') + (t.ativo === 'NAO' ? ' · ENCERRADA' : ''));
+      const papelResp = t.responsavel ? t.responsavel.papel : 'FM';
+      seletor = seletorVinculo({ id: 'responsavel_vinculo_id', rotulo: (t.tipo === 'FMs' ? 'FE responsável (turma de FMs)' : 'FM responsável (turma de cursistas)'), papel: papelResp, erro: errResp,
+        inicial: t.responsavel ? { id: t.responsavel.id, nome: t.responsavel.nome, cpf: t.responsavel.cpf } : null,
+        extra: x => [x.municipio ? x.municipio.nome : '', x.polo ? x.polo.nome : ''].filter(Boolean).join(' · ') });
+      blocoResp = h('div', {},
+        h('div', { class: 'meta', id: 'resp-turma' }, (t.polo ? 'Polo ' + t.polo.nome : '') + (t.municipio ? ' · ' + t.municipio : '') + (t.ativo === 'NAO' ? ' · ENCERRADA' : '')),
+        seletor.el);
     } else {
       desenhaResp();
       blocoResp = h('div', {},
@@ -1617,7 +1642,29 @@
         if (!t) dados.responsavel_vinculo_id = seletor.valor(); else dados.id = t.id;
         const r = await api(t ? 'turmas.editar' : 'turmas.criar', dados);
         carregarTurmas();
-        if (t) { aviso(r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Turma ' + r.turma.numero + ' atualizada.'); abrirTurma(r.turma); }
+        if (t) {
+          const novoResp = seletor.valor();
+          const trocou = novoResp && t.responsavel && novoResp !== t.responsavel.id;
+          if (!trocou) { aviso(r.alterado === false ? 'Nenhuma alteração a salvar.' : 'Turma ' + r.turma.numero + ' atualizada.'); abrirTurma(r.turma); return; }
+          // troca de responsável: se alguém sairia da turma, pede confirmação; senão troca direto
+          const aplicar = async () => {
+            try {
+              const rr = await api('turmas.trocarResponsavel', { id: t.id, responsavel_vinculo_id: novoResp });
+              aviso('Turma ' + rr.turma.numero + ' salva. Responsável: ' + rr.resumo.responsavel_novo + (rr.resumo.saem ? '; ' + rr.resumo.saem + ' ficaram sem turma.' : '.'));
+              carregarTurmas(); abrirTurma(rr.turma);
+            } catch (e2) {
+              if (e2.codigo === 'VALIDACAO' && e2.detalhes && e2.detalhes.responsavel_vinculo_id) errResp.textContent = [].concat(e2.detalhes.responsavel_vinculo_id)[0];
+              else if (e2.codigo !== 'TOKEN') erroGeral.textContent = e2.erro || 'Não foi possível trocar o responsável.';
+            }
+          };
+          const previa = await api('turmas.trocarResponsavel', { id: t.id, responsavel_vinculo_id: novoResp, simular: true });
+          if (previa.resumo.saem > 0) {
+            confirmarAcao({ titulo: 'Trocar o responsável da turma?', nome: 'Turma ' + t.numero + ' → ' + previa.resumo.responsavel_novo,
+              texto: previa.resumo.saem + (t.tipo === 'FMs' ? ' FM(s)' : ' cursista(s)') + ' da turma não pertencem ao novo responsável e ficarão sem turma.',
+              dica: 'Elas continuam cadastradas e podem ser incluídas em outra turma.', botao: 'Trocar responsável', executar: aplicar });
+          } else await aplicar();
+          return;
+        }
         else { aviso('Turma ' + r.turma.numero + ' criada. Agora inclua ' + (r.turma.tipo === 'FMs' ? 'as FMs' : 'as cursistas') + '.'); abrirTurma(r.turma); }
       } catch (e) {
         if (e.codigo === 'VALIDACAO' && e.detalhes) {
@@ -1627,45 +1674,6 @@
         } else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível salvar.';
       } finally { enviando = false; salvar.disabled = false; }
     });
-
-    // trocar responsável (turma já criada): 1º clique mostra o efeito, 2º confirma
-    let trocaBloco = null;
-    if (t) {
-      const papelResp = t.responsavel ? t.responsavel.papel : 'FM';
-      const errTroca = h('div', { id: 'e-novo_responsavel', class: 'erro-campo', role: 'alert' });
-      const msgTroca = h('div', { id: 'msg-troca', class: 'faixa-info', hidden: true });
-      let verificado = null;
-      const botaoTroca = h('button', { class: 'btn mini', type: 'button', id: 'btn-trocar-resp' }, 'Verificar troca');
-      const reset = () => { verificado = null; msgTroca.hidden = true; botaoTroca.textContent = 'Verificar troca'; errTroca.textContent = ''; };
-      const sel = seletorVinculo({ id: 'novo_responsavel', rotulo: 'Novo responsável (' + papelResp + ')', papel: papelResp, erro: errTroca, aoMudar: reset,
-        extra: x => [x.municipio ? x.municipio.nome : '', x.polo ? x.polo.nome : ''].filter(Boolean).join(' · ') });
-      botaoTroca.addEventListener('click', async () => {
-        const novo = sel.valor();
-        errTroca.textContent = '';
-        botaoTroca.disabled = true;
-        try {
-          if (verificado !== novo || !novo) {
-            const rr = await api('turmas.trocarResponsavel', { id: t.id, responsavel_vinculo_id: novo, simular: true });
-            verificado = novo;
-            const x = rr.resumo;
-            msgTroca.textContent = 'Responsável: ' + x.responsavel_anterior + ' → ' + x.responsavel_novo + '. ' + (x.saem ? x.saem + ' ' + (t.tipo === 'FMs' ? 'FM(s)' : 'cursista(s)') + ' da turma não pertencem ao novo responsável e ficarão sem turma. ' : 'Ninguém sai da turma. ') + (x.ficam ? x.ficam + ' continuam/entram. ' : '') + 'Clique em "Confirmar troca" para aplicar.';
-            msgTroca.hidden = false; botaoTroca.textContent = 'Confirmar troca';
-          } else {
-            const rr = await api('turmas.trocarResponsavel', { id: t.id, responsavel_vinculo_id: novo });
-            aviso('Responsável da turma ' + t.numero + ' trocado para ' + rr.resumo.responsavel_novo + '.');
-            carregarTurmas();
-            abrirTurma(rr.turma);
-          }
-        } catch (e) {
-          if (e.codigo === 'VALIDACAO' && e.detalhes && e.detalhes.responsavel_vinculo_id) { errTroca.textContent = [].concat(e.detalhes.responsavel_vinculo_id)[0]; reset(); errTroca.textContent = [].concat(e.detalhes.responsavel_vinculo_id)[0]; }
-          else if (e.codigo !== 'TOKEN') erroGeral.textContent = e.erro || 'Não foi possível trocar o responsável.';
-        } finally { botaoTroca.disabled = false; }
-      });
-      trocaBloco = h('details', { id: 'troca-responsavel', style: 'margin-top:12px' },
-        h('summary', { style: 'cursor:pointer' }, 'Trocar o responsável da turma'),
-        h('p', { class: 'dica' }, 'Escolha outra ' + papelResp + '. Quem estava na turma e não pertence ao novo responsável fica sem turma.'),
-        sel.el, msgTroca, h('div', { class: 'barra', style: 'margin-top:8px' }, botaoTroca));
-    }
 
     // membros (só com a turma já criada)
     let membrosBloco = null;
@@ -1715,7 +1723,6 @@
       h('h2', { id: 'dlg-turma-titulo' }, t ? 'Turma ' + t.numero : 'Nova turma'),
       t ? h('div', { class: 'meta' }, 'Última alteração: ' + fmtData(t.alterado_em) + ' por ' + (t.alterado_por || '—')) : null,
       erroGeral, blocoResp, numero.el, nome.el,
-      trocaBloco,
       membrosBloco,
       h('div', { class: 'rodape-janela' }, h('button', { class: 'btn', type: 'button', id: 'btn-fechar-turma', onclick: () => dlg.close() }, 'Fechar'), salvar)));
     (t ? nome : numero).inp.focus();
