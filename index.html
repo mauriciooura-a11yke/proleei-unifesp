@@ -380,7 +380,7 @@
     $('#u-nome').textContent = estado.usuario.nome || estado.usuario.email;
     $('#u-nome').title = estado.usuario.email;
     $('#u-perfil').textContent = ROTULO_PERFIL[estado.usuario.perfil] || estado.usuario.perfil;
-    abrirTela('pessoas');
+    abrirTela('inicio');
   }
 
   function sessaoEncerrada(mensagem) {
@@ -400,6 +400,7 @@
 
   // ---------------------------------------------------------------- Menu
   const ITENS_MENU = [
+    { id: 'inicio', rotulo: 'Início' },
     { id: 'pessoas', rotulo: 'Pessoas' },
     { id: 'articuladores', rotulo: 'Articuladores' },
     { id: 'fes', rotulo: 'FEs' },
@@ -411,7 +412,7 @@
     { id: 'lote', rotulo: 'Importação em lote' },
     { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes(), turmas: () => abrirTurmas() };
+  const TELAS = { inicio: () => abrirInicio(), pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes(), turmas: () => abrirTurmas() };
 
   function desenharMenu(atual) {
     $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
@@ -1363,7 +1364,8 @@
       const detalhes = {};
       papeis.forEach(p => { if (colet[p]) detalhes[p] = colet[p](); });
       return { id: nova ? undefined : pessoa.id, cpf: campos.cpf.inp.value, nome: campos.nome.inp.value, email: campos.email.inp.value,
-        data_nascimento: campos.data_nascimento.inp.value, macropolo_id: campoMacro.inp.value, polo_id: campoPolo.inp.value, papeis, detalhes };
+        data_nascimento: campos.data_nascimento.inp.value, macropolo_id: campoMacro.inp.value, polo_id: campoPolo.inp.value, papeis, detalhes,
+        status_avamec: statusSel ? statusSel.value : undefined };
     };
     const locais = d => {
       const e = {};
@@ -1416,6 +1418,11 @@
       } catch (x) { dadosCarregados = false; corpoDados.textContent = x.erro || 'Não foi possível carregar.'; }
     } }, h('summary', {}, 'Dados cadastrais (preenchidos pelo participante)'), corpoDados);
 
+    const statusSel = nova ? null : h('select', { id: 'status_avamec' },
+      h('option', { value: '' }, '— sem status —'), ...STATUS_AVAMEC.map(s => h('option', { value: s, selected: pessoa.status_avamec === s }, s)));
+    const blocoAvamec = nova ? null : h('div', { style: 'margin-top:10px' },
+      h('label', { for: 'status_avamec', style: 'display:block;font-weight:600' }, 'Status AVAMEC'), statusSel,
+      h('div', { class: 'dica' }, 'Cadastrada(o) no sistema em ' + fmtData(pessoa.cadastrado_em) + '.'));
     const secao = t => h('h3', { style: 'margin:16px 0 8px;font-size:1rem' }, t);
     dlg.replaceChildren(h('div', { class: 'conteudo' },
       h('h2', { id: 'dlg-papeis-titulo' }, nova ? (papelInicial ? 'Nova ' + (ROTULO_PAPEL[papelInicial] || papelInicial) : 'Nova pessoa') : pessoa.nome),
@@ -1423,7 +1430,7 @@
       inativa ? h('div', { class: 'faixa-info' }, 'Esta pessoa está inativa: reative o cadastro para dar papéis.') : null,
       erroGeral,
       secao('Dados pessoais'),
-      campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el, blocoDados,
+      campos.cpf.el, campos.nome.el, campos.email.el, campos.data_nascimento.el, blocoAvamec, blocoDados,
       secao('Papéis neste ciclo'),
       h('p', { class: 'dica' }, 'Marque os papéis da pessoa e preencha os detalhes. Desmarcar inativa o papel (nada é apagado).'),
       errPapeis, ...linhas.filter(l => exceto.indexOf(l) < 0), blocoOutros,
@@ -1433,7 +1440,7 @@
 
 
   // -------------------------------------------------------------- Pessoas
-  const P = { fixo: '', dados_completos: '', pai_vinculo_id: '', turma_id: '', opcoes: null, busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+  const P = { fixo: '', dados_completos: '', status_avamec: '', pai_vinculo_id: '', turma_id: '', opcoes: null, busca: '', ativo: 'SIM', papel: '', macropolo_id: '', polo_id: '', macros: [], polos: [], pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
 
   // Telas por papel: a mesma lista de Pessoas com o papel fixo e colunas próprias (relações de FE, FM e cursista).
   const VISOES_ = {
@@ -1448,9 +1455,10 @@
                   colunas: ['Nome', 'CPF', 'E-mail', 'FM responsável', 'FE', 'Município', 'Macro-polo', 'Polo', 'Turma', 'Dados cadastrais'], celulas: p => [(p.rel || {}).fm || 'Sem FM', (p.rel || {}).fe || '—', (p.rel || {}).municipio || '—', (p.macropolos || []).join(', ') || '—', (p.polos || []).join(', ') || '—', (p.rel || {}).turma || 'Sem turma', (p.rel || {}).dados_completos === 'SIM' ? 'Completos' : 'Pendentes'] }
   };
 
-  function abrirPessoas(fixo) {
+  function abrirPessoas(fixo, pre) {
     fixo = fixo || '';
-    if (P.fixo !== fixo) { P.fixo = fixo; P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; P.opcoes = null; }
+    if (P.fixo !== fixo) { P.fixo = fixo; P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; P.opcoes = null; P.dados_completos = ''; P.status_avamec = ''; }
+    if (pre && pre.status_avamec !== undefined) P.status_avamec = pre.status_avamec;
     const visao = VISOES_[fixo];
     const busca = h('input', {
       type: 'search', id: 'busca', value: P.busca, placeholder: 'Buscar por nome, e-mail ou CPF',
@@ -1471,11 +1479,17 @@
           h('option', { value: '' }, 'Todas'))) : null,
         fixo === 'cursista' || fixo === 'FM' || fixo === 'FE' ? h('label', {}, 'Dados cadastrais ', h('select', { id: 'filtro-dados', onchange: e => { P.dados_completos = e.target.value; P.pagina = 1; carregarPessoas(); } },
           ...[['', 'Todos'], ['NAO', 'Pendentes'], ['SIM', 'Completos']].map(([v, t]) => h('option', { value: v, selected: P.dados_completos === v }, t)))) : null,
+        fixo !== 'articulador' ? h('label', {}, 'Status AVAMEC ', h('select', { id: 'filtro-avamec', onchange: e => { P.status_avamec = e.target.value; P.pagina = 1; carregarPessoas(); } },
+          ...[['', 'Todos'], ['Cadastrar', 'Cadastrar'], ['Ativo', 'Ativo'], ['Desistente', 'Desistente'], ['SEM', 'Sem status']].map(([v, t]) => h('option', { value: v, selected: P.status_avamec === v }, t)))) : null,
         h('label', {}, 'Macro-polo ', h('select', { id: 'filtro-macro', onchange: e => { P.macropolo_id = e.target.value; P.polo_id = ''; P.pagina = 1; desenharFiltroPolo(); carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
         h('label', {}, 'Polo ', h('select', { id: 'filtro-polo', onchange: e => { P.polo_id = e.target.value; P.pagina = 1; carregarPessoas(); } },
           h('option', { value: '' }, 'Todos'))),
-        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; P.dados_completos = ''; abrirPessoas(fixo); } }, 'Limpar filtros')),
+        h('button', { class: 'btn mini', type: 'button', id: 'filtro-limpar', onclick: () => { P.busca = ''; P.ativo = 'SIM'; P.papel = fixo; P.macropolo_id = ''; P.polo_id = ''; P.pagina = 1; P.pai_vinculo_id = ''; P.turma_id = ''; P.dados_completos = ''; P.status_avamec = ''; abrirPessoas(fixo); } }, 'Limpar filtros')),
+      fixo !== 'articulador' ? h('div', { class: 'barra', id: 'barra-avamec' },
+        h('label', {}, 'Marcar todas as pessoas desta página como ', h('select', { id: 'lote-avamec' },
+          ...STATUS_AVAMEC.map(s => h('option', { value: s }, s)))),
+        h('button', { class: 'btn mini', type: 'button', id: 'btn-lote-avamec', onclick: aplicarStatusPagina }, 'Aplicar')) : null,
       h('div', { class: 'cartao', id: 'lista' }));
     desenharFiltroMacro();
     carregarPessoas();
@@ -1511,14 +1525,77 @@
     sel.value = P.polo_id;
   }
 
+  // ---- Status AVAMEC (Ativo / Cadastrar / Desistente)
+  const STATUS_AVAMEC = ['Cadastrar', 'Ativo', 'Desistente'];
+  function seletorAvamec(p) {
+    const sel = h('select', { class: 'sel-avamec', 'aria-label': 'Status AVAMEC de ' + p.nome, 'data-status': p.status_avamec || '' },
+      ...(p.status_avamec ? [] : [h('option', { value: '', selected: true, disabled: true }, '—')]),
+      ...STATUS_AVAMEC.map(s => h('option', { value: s, selected: p.status_avamec === s }, s)));
+    sel.addEventListener('change', async () => {
+      const novo = sel.value, antes = p.status_avamec || '';
+      sel.disabled = true;
+      try { await api('pessoas.statusAvamec', { ids: [p.id], status: novo }); p.status_avamec = novo; sel.dataset.status = novo; aviso(p.nome + ': ' + novo + ' no AVAMEC.', 'ok'); }
+      catch (e) { sel.value = antes; aviso(e.erro || 'Não foi possível alterar o status.', 'erro'); }
+      finally { sel.disabled = false; }
+    });
+    return sel;
+  }
+  function aplicarStatusPagina() {
+    const itens = (P.dados && P.dados.itens) || [];
+    const status = $('#lote-avamec').value;
+    if (!itens.length) { aviso('Não há pessoas na página.', 'erro'); return; }
+    confirmarAcao({
+      titulo: 'Alterar status AVAMEC', nome: itens.length + ' pessoa(s) desta página', texto: 'ficarão com o status "' + status + '".',
+      dica: 'Vale só para as pessoas que aparecem agora na lista. Use os filtros e a busca para escolher quem entra.', botao: 'Marcar como ' + status,
+      executar: async () => {
+        try { const r = await api('pessoas.statusAvamec', { ids: itens.map(i => i.id), status }); aviso(r.alterados + ' pessoa(s) marcada(s) como ' + status + '.', 'ok'); }
+        catch (e) { aviso(e.erro || 'Não foi possível alterar.', 'erro'); }
+        carregarPessoas();
+      }
+    });
+  }
+
+  // ---- Tela inicial: link dos participantes + situação no AVAMEC
+  async function copiarTexto(texto, campo) {
+    try { await navigator.clipboard.writeText(texto); return true; } catch (e) { /* tenta o método antigo */ }
+    try { campo.focus(); campo.select(); return document.execCommand('copy'); } catch (e) { return false; }
+  }
+  function abrirInicio() {
+    const link = new URL('meus-dados.html', location.href).href;
+    const campo = h('input', { type: 'text', id: 'link-participantes', readonly: true, value: link, 'aria-label': 'Link para os participantes', onfocus: e => e.target.select() });
+    const contagem = h('div', { class: 'estado', id: 'resumo-avamec' }, 'Carregando…');
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Início', 'Link para os participantes e situação do cadastro no AVAMEC.'),
+      h('div', { class: 'cartao', style: 'padding:16px' },
+        h('h2', { style: 'margin-top:0' }, 'Área do participante'),
+        h('p', { class: 'dica' }, 'Envie este link a cursistas, FMs e FEs. Eles entram com CPF e ano de nascimento, conferem os dados e completam o cadastro.'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, campo,
+          h('button', { class: 'btn primario', type: 'button', id: 'btn-copiar-link', onclick: async ev => {
+            const b = ev.currentTarget; const ok = await copiarTexto(link, campo);
+            b.textContent = ok ? 'Link copiado!' : 'Selecione e copie (Ctrl+C)'; setTimeout(() => { b.textContent = 'Copiar link'; }, 2500);
+          } }, 'Copiar link'),
+          h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener', id: 'btn-abrir-link' }, 'Abrir'))),
+      h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px' },
+        h('h2', { style: 'margin-top:0' }, 'Cadastro no AVAMEC'),
+        h('p', { class: 'dica' }, 'Quem entra no sistema recebe o status "Cadastrar": é o lembrete de cadastrar a pessoa na plataforma AVAMEC. Depois de cadastrada, mude para "Ativo".'),
+        contagem));
+    api('pessoas.resumoAvamec').then(r => {
+      const bloco = (rotulo, st, n, id) => h('button', { type: 'button', class: 'btn', id, style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px', onclick: () => { P.fixo = null; desenharMenu('pessoas'); abrirPessoas('', { status_avamec: st }); } },
+        h('strong', { style: 'font-size:1.6rem' }, String(n)), h('span', {}, rotulo));
+      contagem.className = ''; contagem.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap';
+      contagem.replaceChildren(bloco('Cadastrar no AVAMEC', 'Cadastrar', r.Cadastrar, 'av-cadastrar'), bloco('Ativos', 'Ativo', r.Ativo, 'av-ativo'),
+        bloco('Desistentes', 'Desistente', r.Desistente, 'av-desistente'), ...(r.sem_status ? [bloco('Sem status', 'SEM', r.sem_status, 'av-sem')] : []));
+    }).catch(e => { contagem.textContent = e.erro || 'Não foi possível carregar.'; });
+  }
+
   function carregarPessoas() {
     return carregarLista(P,
-      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pai_vinculo_id: P.pai_vinculo_id, turma_id: P.turma_id, dados_completos: P.dados_completos, pagina: P.pagina, porPagina: P.porPagina }),
+      () => api('pessoas.listar', { busca: P.busca, ativo: P.ativo, papel: P.papel, macropolo_id: P.macropolo_id, polo_id: P.polo_id, pai_vinculo_id: P.pai_vinculo_id, turma_id: P.turma_id, dados_completos: P.dados_completos, status_avamec: P.status_avamec, pagina: P.pagina, porPagina: P.porPagina }),
       () => desenharCaixa(P, {
-        colunas: P.fixo ? VISOES_[P.fixo].colunas.concat(['Situação', 'Última alteração', '']) : ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Macro-polo', 'Polo', 'Situação', 'Última alteração', ''],
+        colunas: P.fixo ? VISOES_[P.fixo].colunas.concat(P.fixo === 'articulador' ? [] : ['Status AVAMEC', 'Cadastrado em']).concat(['Situação', 'Última alteração', '']) : ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Papéis', 'Macro-polo', 'Polo', 'Status AVAMEC', 'Cadastrado em', 'Situação', 'Última alteração', ''],
         vazio: P.fixo ? 'Nenhum registro neste papel ainda. Dê o papel pela ficha da pessoa, pela importação em lote ou pela tela Vinculações.' : 'Nenhuma pessoa cadastrada ainda. Clique em "+ Nova pessoa" para começar.',
         semResultado: 'Nenhuma pessoa encontrada com esses filtros.',
-        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== P.fixo || P.macropolo_id !== '' || P.polo_id !== '' || P.pai_vinculo_id !== '' || P.turma_id !== '',
+        filtrando: () => P.busca.trim() !== '' || P.ativo !== 'SIM' || P.papel !== P.fixo || P.macropolo_id !== '' || P.polo_id !== '' || P.pai_vinculo_id !== '' || P.turma_id !== '' || P.status_avamec !== '',
         recarregar: carregarPessoas, paginado: true,
         irPara: n => { P.pagina = n; carregarPessoas(); },
         linha: p => h('tr', { class: p.ativo === 'NAO' ? 'inativo' : '' },
@@ -1531,6 +1608,7 @@
           h('td', { 'data-rotulo': 'Papéis', class: 'papeis' }, (p.papeis || []).length ? p.papeis.map(x => h('span', { class: 'papel' }, ROTULO_PAPEL[x] || x)) : h('span', { class: 'dica' }, '—')),
           h('td', { 'data-rotulo': 'Macro-polo' }, (p.macropolos || []).join(', ') || '—'),
           h('td', { 'data-rotulo': 'Polo' }, (p.polos || []).join(', ') || '—')]),
+          ...(P.fixo === 'articulador' ? [] : [h('td', { 'data-rotulo': 'Status AVAMEC' }, seletorAvamec(p)), h('td', { 'data-rotulo': 'Cadastrado em' }, fmtData(p.cadastrado_em))]),
           h('td', { 'data-rotulo': 'Situação' }, selo(p.ativo)),
           celulaAlteracao(p),
           h('td', { class: 'acoes' },
