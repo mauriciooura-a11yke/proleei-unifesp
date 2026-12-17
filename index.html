@@ -174,9 +174,26 @@
     td.nome::before, td.acoes::before { display: none; }
     td.acoes { justify-content: flex-start; padding-top: 8px; text-align: left; }
   }
+
+  /* Indicador global de processamento */
+  #barra-atividade { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 9999; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .15s; background: rgba(0,0,0,.06); }
+  #barra-atividade.on { opacity: 1; }
+  #barra-atividade::before { content: ''; position: absolute; top: 0; bottom: 0; width: 35%; background: #1a73e8; border-radius: 2px; animation: barra-corre 1.1s ease-in-out infinite; }
+  @keyframes barra-corre { 0% { left: -35%; } 100% { left: 100%; } }
+  #pilula-atividade { position: fixed; right: 16px; bottom: 16px; z-index: 9999; background: #202124; color: #fff; padding: 8px 14px; border-radius: 20px; font-size: 14px; display: none; align-items: center; gap: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+  #pilula-atividade.on { display: flex; }
+  .roda { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: gira .8s linear infinite; display: inline-block; }
+  .tela-carregando { display: flex; align-items: center; gap: 10px; padding: 32px 8px; color: #5f6368; }
+  .tela-carregando .roda { border-color: rgba(26,115,232,.25); border-top-color: #1a73e8; width: 20px; height: 20px; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  body.ocupado, body.ocupado * { cursor: progress; }
+  body.ocupado button:not(:disabled) { cursor: progress; }
+  @media (prefers-reduced-motion: reduce) { #barra-atividade::before, .roda { animation-duration: 3s; } }
 </style>
 </head>
 <body>
+<div id="barra-atividade" role="progressbar" aria-label="Processando"></div>
+<div id="pilula-atividade" role="status" aria-live="polite"><span class="roda"></span><span id="texto-atividade">Carregando…</span></div>
 
 <noscript>Este sistema precisa de JavaScript para funcionar.</noscript>
 
@@ -285,7 +302,32 @@
   const obterVinculos = papel => listaGuardada('v-' + papel, async () => (await api('vinculos.buscar', { papel, busca: '', todos: true })).itens);
   const obterMunicipios = () => listaGuardada('mun', async () => (await api('municipios.listar', { ativo: 'SIM', todos: true })).itens);
 
+  // ---- Indicador de atividade: conta chamadas em andamento; só aparece se demorar (evita piscar).
+  const ATIV = { n: 0, t: null, msg: '' };
+  function atividadeAtualiza() {
+    const on = ATIV.n > 0;
+    document.body.classList.toggle('ocupado', on);
+    $('#barra-atividade').classList.toggle('on', on);
+    $('#pilula-atividade').classList.toggle('on', on);
+    if (on) $('#texto-atividade').textContent = ATIV.msg || 'Carregando…';
+  }
+  function atividadeInicia(acao) {
+    ATIV.n++;
+    ATIV.msg = /\.(criar|editar|salvar|salvarFicha|ativo|importar|trocarResponsavel|adicionarMembros|removerMembros|encerrar|reabrir)/.test(acao) || /^(vinculacoes|acessos)\.(?!listar)/.test(acao) ? 'Salvando…' : 'Carregando…';
+    if (!ATIV.t) ATIV.t = setTimeout(() => { ATIV.t = null; atividadeAtualiza(); }, 200);
+  }
+  function atividadeTermina() {
+    ATIV.n = Math.max(0, ATIV.n - 1);
+    if (ATIV.n === 0) { if (ATIV.t) { clearTimeout(ATIV.t); ATIV.t = null; } atividadeAtualiza(); }
+  }
+  const telaCarregando = (texto) => h('div', { class: 'tela-carregando', role: 'status' }, h('span', { class: 'roda' }), texto || 'Carregando…');
+
   async function api(acao, dados) {
+    atividadeInicia(acao);
+    try { return await apiBruta(acao, dados); } finally { atividadeTermina(); }
+  }
+
+  async function apiBruta(acao, dados) {
     if (/^(polos|macropolos|municipios)\./.test(acao) && !/\.listar$/.test(acao)) LOCAIS_ = null;
     if (!/\.(listar|buscar|membros|obter|exportar|opcoesFiltro)$/.test(acao)) OPCOES_ = {};
     let resp, j;
@@ -377,7 +419,12 @@
       : h('button', { type: 'button', 'aria-current': atual === it.id ? 'page' : null, onclick: () => abrirTela(it.id) }, it.rotulo)));
   }
 
-  function abrirTela(id) { desenharMenu(id); TELAS[id](); }
+  function abrirTela(id) {
+    desenharMenu(id);
+    const c = $('#conteudo');
+    if (c) { c.replaceChildren(telaCarregando('Abrindo a tela…')); }
+    TELAS[id]();
+  }
 
   // Só administrador e coordenador inativam/reativam polos e municípios (o servidor também confere).
   const podeInativar = () => ['administrador', 'coordenador'].indexOf(estado.usuario.perfil) >= 0;
