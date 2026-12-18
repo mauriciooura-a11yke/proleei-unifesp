@@ -72,10 +72,12 @@
     <div class="abas oculto" id="abas" role="tablist">
       <button type="button" role="tab" id="aba-dados" aria-selected="true">Meus dados</button>
       <button type="button" role="tab" id="aba-cursistas" aria-selected="false" class="oculto">Minhas cursistas</button>
+      <button type="button" role="tab" id="aba-contatos" aria-selected="false" class="oculto">Contatos</button>
       <button type="button" role="tab" id="aba-lista" aria-selected="false" class="oculto">Lista de presença</button>
     </div>
     <div id="painel-cursistas" class="oculto"></div>
     <div id="painel-lista" class="oculto"></div>
+    <div id="painel-contatos" class="oculto"></div>
     <div id="painel-dados">
     <div id="msg-geral" role="status"></div>
     <div class="cartao">
@@ -262,7 +264,7 @@
     dadosPortal = r;
     mostrar('#tela-entrada', false); mostrar('#tela-dados', true);
     const ehFM = r.papeis.indexOf('FM') >= 0, ehFE = r.papeis.indexOf('FE') >= 0;
-    mostrar('#abas', ehFM || ehFE); mostrar('#aba-cursistas', ehFM); mostrar('#aba-lista', ehFM || ehFE);
+    mostrar('#abas', ehFM || ehFE); mostrar('#aba-cursistas', ehFM); mostrar('#aba-lista', ehFM || ehFE); mostrar('#aba-contatos', ehFM || ehFE);
     if (!abaAtual || (!ehFM && !ehFE)) aba('dados');
     $('#titulo-nome').textContent = r.pessoa.nome;
     const selo = $('#selo-estado');
@@ -363,7 +365,9 @@
     abaAtual = nome;
     mostrar('#painel-dados', nome === 'dados'); mostrar('#painel-cursistas', nome === 'cursistas'); mostrar('#painel-lista', nome === 'lista');
     $('#aba-lista').setAttribute('aria-selected', nome === 'lista' ? 'true' : 'false');
+    mostrar('#painel-contatos', nome === 'contatos'); $('#aba-contatos').setAttribute('aria-selected', nome === 'contatos' ? 'true' : 'false');
     if (nome === 'lista') desenharLista();
+    if (nome === 'contatos') carregarContatos();
     $('#aba-dados').setAttribute('aria-selected', nome === 'dados' ? 'true' : 'false');
     $('#aba-cursistas').setAttribute('aria-selected', nome === 'cursistas' ? 'true' : 'false');
     if (nome === 'cursistas') carregarCursistas();
@@ -372,6 +376,7 @@
   $('#aba-dados').addEventListener('click', () => aba('dados'));
   $('#aba-cursistas').addEventListener('click', () => aba('cursistas'));
   $('#aba-lista').addEventListener('click', () => aba('lista'));
+  $('#aba-contatos').addEventListener('click', () => aba('contatos'));
 
   let listaCursistas = null, soPendentes = false;
   async function carregarCursistas() {
@@ -482,6 +487,92 @@
     return c;
   }
 
+
+
+  // ---- Contatos e mailing list (FM: cursistas; FE: FMs)
+  let contatos = null; const filtroContatos = {};
+  async function carregarContatos() {
+    const painel = $('#painel-contatos');
+    if (!contatos) painel.replaceChildren(el('div', 'cartao', 'Carregando contatos…'));
+    try { contatos = (await api('contatos', { sessao })).listas; desenharContatos(); }
+    catch (x) {
+      if (x.codigo === 'TOKEN') { tratarErro(x); return; }
+      painel.replaceChildren(el('div', 'msg erro', x.erro || 'Não foi possível carregar.'));
+    }
+  }
+  function semAcento(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function desenharContatos() {
+    const painel = $('#painel-contatos'); painel.replaceChildren();
+    contatos.forEach(lista => painel.append(cartaoContatos(lista)));
+  }
+  function cartaoContatos(lista) {
+    const f = filtroContatos[lista.tipo] = filtroContatos[lista.tipo] || { turma: '', busca: '' };
+    const c = el('div', 'cartao'); c.id = 'contatos-' + lista.tipo;
+    c.append(el('h2', '', lista.titulo));
+    c.append(el('p', 'dica', 'Dados cadastrados agora. Use os filtros e gere a lista de e-mails (mailing list) do que estiver na tela.'));
+    const turmas = Array.from(new Set(lista.itens.map(i => i.turma).filter(Boolean)));
+    const barra = el('div'); barra.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
+    let selTurma = null;
+    if (turmas.length > 1) {
+      selTurma = document.createElement('select'); selTurma.setAttribute('aria-label', 'Filtrar por turma');
+      const t0 = el('option', '', 'Todas as turmas'); t0.value = ''; selTurma.append(t0);
+      turmas.forEach(t => { const o = el('option', '', 'Turma ' + t); o.value = t; selTurma.append(o); });
+      selTurma.value = f.turma; barra.append(selTurma);
+    }
+    const busca = document.createElement('input'); busca.type = 'search'; busca.placeholder = 'Buscar por nome ou e-mail'; busca.setAttribute('aria-label', 'Buscar'); busca.value = f.busca;
+    busca.style.flex = '1'; barra.append(busca);
+    c.append(barra);
+    const resumo = el('p', '', ''); resumo.style.fontWeight = '600'; resumo.className = 'resumo-contatos';
+    const caixa = el('div'); caixa.style.cssText = 'overflow-x:auto';
+    const acoes = el('div'); acoes.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:10px 0';
+    const bCopiar = el('button', 'primario', 'Copiar e-mails'); bCopiar.type = 'button'; bCopiar.className = 'primario btn-copiar-emails';
+    const bCsv = el('button', 'sec', 'Baixar lista (CSV)'); bCsv.type = 'button'; bCsv.className = 'sec btn-csv';
+    [bCopiar, bCsv].forEach(b => { b.style.width = 'auto'; });
+    acoes.append(bCopiar, bCsv);
+    const msgC = el('div', 'msg oculto'); msgC.setAttribute('role', 'status');
+    c.append(resumo, acoes, msgC, caixa);
+
+    const visiveis = () => lista.itens.filter(i => (!f.turma || i.turma === f.turma) &&
+      (!f.busca || semAcento(i.nome + ' ' + i.email).indexOf(semAcento(f.busca)) >= 0));
+    const emails = () => Array.from(new Set(visiveis().map(i => i.email.trim()).filter(Boolean)));
+    const aviso = (t, ok) => { msgC.className = 'msg ' + (ok ? 'ok' : 'erro'); msgC.textContent = t; };
+    function redesenhar() {
+      const v = visiveis(), sem = v.filter(i => !i.email.trim()).length;
+      resumo.textContent = v.length + ' de ' + lista.itens.length + ' pessoa(s)' + (sem ? ' · ' + sem + ' sem e-mail' : '');
+      bCopiar.disabled = bCsv.disabled = v.length === 0;
+      if (!v.length) { caixa.replaceChildren(el('p', 'dica', lista.itens.length ? 'Ninguém com esse filtro.' : 'Nenhum participante vinculado a você ainda.')); return; }
+      const mostraTurma = lista.tipo === 'municipal';
+      const tab = document.createElement('table'); tab.style.cssText = 'width:100%;border-collapse:collapse;font-size:.9rem';
+      const cab = document.createElement('tr');
+      (mostraTurma ? ['Turma', 'Nome', 'E-mail', 'Telefone'] : ['Nome', 'E-mail', 'Telefone']).forEach(t => { const th = el('th', '', t); th.style.cssText = 'text-align:left;padding:6px 8px;border-bottom:2px solid #dadce0;white-space:nowrap'; cab.append(th); });
+      tab.append(cab);
+      v.forEach(i => {
+        const tr = document.createElement('tr');
+        (mostraTurma ? [i.turma || '—', i.nome, i.email || '—', i.celular || '—'] : [i.nome, i.email || '—', i.celular || '—']).forEach(t => { const td = el('td', '', t); td.style.cssText = 'padding:6px 8px;border-bottom:1px solid #eceff1;vertical-align:top'; tr.append(td); });
+        tab.append(tr);
+      });
+      caixa.replaceChildren(tab);
+    }
+    if (selTurma) selTurma.addEventListener('change', () => { f.turma = selTurma.value; msgC.classList.add('oculto'); redesenhar(); });
+    busca.addEventListener('input', () => { f.busca = busca.value; msgC.classList.add('oculto'); redesenhar(); });
+    bCopiar.addEventListener('click', async () => {
+      const lst = emails(); if (!lst.length) { aviso('Nenhum e-mail disponível neste filtro.', false); return; }
+      const texto = lst.join(', ');
+      try { await navigator.clipboard.writeText(texto); aviso(lst.length + ' e-mail(s) copiado(s). Cole no campo "Para" ou "Cco" do seu e-mail.', true); }
+      catch (e) { window.prompt('Copie os e-mails (Ctrl+C):', texto); }
+    });
+    bCsv.addEventListener('click', () => {
+      const v = visiveis();
+      const q = t => '"' + String(t || '').replace(/"/g, '""') + '"';
+      const linhas = [['Turma', 'Nome', 'E-mail', 'Telefone'].map(q).join(';')].concat(v.map(i => [i.turma, i.nome, i.email, i.celular].map(q).join(';')));
+      const url = URL.createObjectURL(new Blob(['\ufeff' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'Contatos PROLEEI - ' + (lista.tipo === 'municipal' ? 'cursistas' : 'FMs') + '.csv';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      aviso('Lista baixada (' + v.length + ' pessoa(s)).', true);
+    });
+    redesenhar();
+    return c;
+  }
 
   // ---- Lista de presença (FM: cursistas; FE: FMs) — PDF gerado na hora com os dados mais recentes
   function desenharLista() {
