@@ -71,9 +71,11 @@
   <section id="tela-dados" class="oculto">
     <div class="abas oculto" id="abas" role="tablist">
       <button type="button" role="tab" id="aba-dados" aria-selected="true">Meus dados</button>
-      <button type="button" role="tab" id="aba-cursistas" aria-selected="false">Minhas cursistas</button>
+      <button type="button" role="tab" id="aba-cursistas" aria-selected="false" class="oculto">Minhas cursistas</button>
+      <button type="button" role="tab" id="aba-lista" aria-selected="false" class="oculto">Lista de presença</button>
     </div>
     <div id="painel-cursistas" class="oculto"></div>
+    <div id="painel-lista" class="oculto"></div>
     <div id="painel-dados">
     <div id="msg-geral" role="status"></div>
     <div class="cartao">
@@ -116,6 +118,8 @@
 </dialog>
 
 <script src="validacao.js"></script>
+<script src="pdf-lib.min.js"></script>
+<script src="lista-presenca.js"></script>
 <script>
   // ====== CONFIGURAÇÃO ======
   const CFG = { GAS_URL: 'https://script.google.com/macros/s/AKfycbxpC42M7Kw7BXYKYSRIHbTWAAS_1wZ4H1qYDg3yoHZlQ1ZX5esBJVObU9Inj25TYHxJ/exec' };
@@ -257,8 +261,9 @@
   function desenhar(r) {
     dadosPortal = r;
     mostrar('#tela-entrada', false); mostrar('#tela-dados', true);
-    mostrar('#abas', r.papeis.indexOf('FM') >= 0);
-    if (!abaAtual || r.papeis.indexOf('FM') < 0) aba('dados');
+    const ehFM = r.papeis.indexOf('FM') >= 0, ehFE = r.papeis.indexOf('FE') >= 0;
+    mostrar('#abas', ehFM || ehFE); mostrar('#aba-cursistas', ehFM); mostrar('#aba-lista', ehFM || ehFE);
+    if (!abaAtual || (!ehFM && !ehFE)) aba('dados');
     $('#titulo-nome').textContent = r.pessoa.nome;
     const selo = $('#selo-estado');
     selo.textContent = r.completo ? 'Cadastro completo' : 'Faltam dados'; selo.className = 'selo ' + (r.completo ? 'ok' : 'pend');
@@ -356,7 +361,9 @@
   // ---- Minhas cursistas (só FM): ATIVA / DESISTENTE de cada cursista ligada à FM
   function aba(nome) {
     abaAtual = nome;
-    mostrar('#painel-dados', nome === 'dados'); mostrar('#painel-cursistas', nome === 'cursistas');
+    mostrar('#painel-dados', nome === 'dados'); mostrar('#painel-cursistas', nome === 'cursistas'); mostrar('#painel-lista', nome === 'lista');
+    $('#aba-lista').setAttribute('aria-selected', nome === 'lista' ? 'true' : 'false');
+    if (nome === 'lista') desenharLista();
     $('#aba-dados').setAttribute('aria-selected', nome === 'dados' ? 'true' : 'false');
     $('#aba-cursistas').setAttribute('aria-selected', nome === 'cursistas' ? 'true' : 'false');
     if (nome === 'cursistas') carregarCursistas();
@@ -364,6 +371,7 @@
   }
   $('#aba-dados').addEventListener('click', () => aba('dados'));
   $('#aba-cursistas').addEventListener('click', () => aba('cursistas'));
+  $('#aba-lista').addEventListener('click', () => aba('lista'));
 
   let listaCursistas = null, soPendentes = false;
   async function carregarCursistas() {
@@ -472,6 +480,46 @@
       } finally { salvar.disabled = false; salvar.textContent = 'Salvar'; }
     });
     return c;
+  }
+
+
+  // ---- Lista de presença (FM: cursistas; FE: FMs) — PDF gerado na hora com os dados mais recentes
+  function desenharLista() {
+    const painel = $('#painel-lista'); painel.replaceChildren();
+    const papeis = (dadosPortal && dadosPortal.papeis) || [];
+    const c = el('div', 'cartao');
+    c.append(el('h2', '', 'Lista de presença'));
+    c.append(el('p', 'dica', 'O PDF é gerado no momento do clique, com os nomes que estão cadastrados agora. ' +
+      'Gere de novo sempre que quiser uma lista atualizada (a data e hora da atualização saem no rodapé da tabela).'));
+    const alvo = [];
+    if (papeis.indexOf('FM') >= 0) alvo.push(['municipal', 'Lista de presença das minhas cursistas']);
+    if (papeis.indexOf('FE') >= 0) alvo.push(['estadual', 'Lista de presença das minhas FMs']);
+    const msgL = el('div', 'msg oculto'); msgL.setAttribute('role', 'status');
+    alvo.forEach(a => {
+      const b = el('button', 'primario', 'Gerar PDF – ' + a[1].replace('Lista de presença d', 'd')); b.type = 'button'; b.id = 'btn-pdf-' + a[0];
+      b.style.cssText = 'display:block;width:100%;margin-top:10px';
+      b.addEventListener('click', async () => {
+        b.disabled = true; const rot = b.textContent; b.textContent = 'Gerando PDF…'; msgL.classList.add('oculto');
+        try {
+          const r = await api('listaPresenca', { sessao });
+          const lista = r.listas.find(l => l.tipo === a[0]);
+          const pdf = await ListaPresenca.gerarPdf(lista);
+          const local = (lista.tipo === 'municipal' ? lista.municipio : lista.polo) || lista.formador;
+          const nome = 'Lista de presenca - ' + (lista.tipo === 'municipal' ? 'Municipal' : 'Estadual') + ' - ' + local.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]/g, '').trim() + '.pdf';
+          const url = URL.createObjectURL(new Blob([pdf.bytes], { type: 'application/pdf' }));
+          const link = document.createElement('a'); link.href = url; link.download = nome; document.body.appendChild(link); link.click(); link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          msgL.className = 'msg ok';
+          msgL.textContent = pdf.total === 0 ? 'PDF gerado, mas ainda não há participantes vinculados a você.' : 'PDF gerado com ' + pdf.total + ' nome(s) em ' + pdf.paginas + ' página(s): ' + nome;
+        } catch (x) {
+          if (x.codigo === 'TOKEN') { tratarErro(x); return; }
+          msgL.className = 'msg erro'; msgL.textContent = x.erro || 'Não foi possível gerar o PDF.';
+        } finally { b.disabled = false; b.textContent = rot; }
+      });
+      c.append(b);
+    });
+    c.append(msgL);
+    painel.append(c);
   }
 
   // ---- "Algo está errado"
