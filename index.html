@@ -1593,7 +1593,7 @@
       h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px' },
         h('h2', { style: 'margin-top:0' }, 'Cadastro no AVAMEC'),
         h('p', { class: 'dica' }, 'Quem entra no sistema recebe o status "Cadastrar": é o lembrete de cadastrar a pessoa na plataforma AVAMEC. Depois de cadastrada, mude para "Ativo".'),
-        h('div', { style: 'margin-bottom:10px' }, h('button', { class: 'btn primario', type: 'button', id: 'btn-fila-avamec', onclick: () => { desenharMenu('filaavamec'); abrirFilaAvamec(); } }, 'Abrir fila de cadastro (copiar dados)')),
+        h('div', { style: 'margin-bottom:10px' }, h('button', { class: 'btn primario', type: 'button', id: 'btn-fila-avamec', onclick: () => { desenharMenu('filaavamec'); abrirFilaAvamec(); } }, 'Abrir fila de cadastro (copiar dados)'), ' ', h('button', { class: 'btn', type: 'button', id: 'btn-pendencias-sync', onclick: () => { desenharMenu('filaavamec'); abrirFilaAvamec({ aba: 'pendencias' }); } }, 'Pendências de sincronização com as FMs', h('span', { id: 'n-pendencias-sync' }, ''))),
         contagem),
       alertaSol, alertaMon);
     api('solicitacoes.resumo').then(m => {
@@ -1602,6 +1602,7 @@
         h('button', { type: 'button', class: 'btn', id: 'sol-abertas-inicio', style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px' + (m.ABERTA ? ';border-color:#b06000;color:#b06000' : ''), onclick: () => { desenharMenu('solicitacoes'); abrirSolicitacoes({ status: 'ABERTA' }); } },
           h('strong', { style: 'font-size:1.6rem' }, String(m.ABERTA)), h('span', {}, m.ABERTA ? 'Avisos "Algo está errado" para tratar' : 'Nenhum aviso aberto'))));
     }).catch(() => {});
+    api('avamec.resumo').then(r => { const e = document.getElementById('n-pendencias-sync'); if (e) e.textContent = ' (' + r.pendencias + ')'; }).catch(() => {});
     api('monitoramento.resumo').then(m => {
       alertaMon.replaceChildren(h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px' },
         h('h2', { style: 'margin-top:0' }, 'Monitoramento das cursistas'),
@@ -1654,14 +1655,16 @@
 
 
   // -------------------------------------------------------------- Cadastro no AVAMEC (fila com copiar e reserva)
-  const FA = { busca: '', pagina: 1, porPagina: 20, dados: null, carregando: false, erro: null, seq: 0, tempo: null };
+  const FA = { aba: 'fila', resumo: null, busca: '', pagina: 1, porPagina: 20, dados: null, carregando: false, erro: null, seq: 0, tempo: null };
 
-  function abrirFilaAvamec() {
+  function abrirFilaAvamec(pre) {
     clearInterval(FA.tempo);
+    if (pre && pre.aba) { FA.aba = pre.aba; FA.pagina = 1; }
     const busca = h('input', { type: 'search', id: 'busca-fila', value: FA.busca, placeholder: 'Buscar por nome, e-mail ou CPF', 'aria-label': 'Buscar', autocomplete: 'off',
       oninput: debounce(ev => { FA.busca = ev.target.value; FA.pagina = 1; carregarFila(); }, 350) });
     $('#conteudo').replaceChildren(
-      cabecalhoPagina('Cadastro no AVAMEC', 'Pessoas com status "Cadastrar". Clique em "Assumir" para reservar a pessoa (ninguém mais mexe nela por 15 minutos), copie os dados para a plataforma AVAMEC e, no fim, clique em "Já cadastrei no AVAMEC".'),
+      cabecalhoPagina('Cadastro no AVAMEC', 'Clique em "Assumir" para reservar a pessoa (ninguém mais mexe nela por 15 minutos), copie os dados para a plataforma AVAMEC e confirme no fim. A aba de pendências mostra quem a FM informou diferente do que consta no AVAMEC.'),
+      h('div', { class: 'chips-mon', id: 'abas-fila' }),
       h('div', { class: 'barra' }, busca, h('button', { class: 'btn', type: 'button', id: 'btn-atualizar-fila', onclick: () => carregarFila() }, 'Atualizar')),
       h('div', { id: 'lista', 'aria-live': 'polite' }));
     carregarFila();
@@ -1673,12 +1676,20 @@
     const minha = ++FA.seq;
     if (!silencioso) { FA.carregando = true; FA.erro = null; desenharFila(); }
     try {
-      const d = await api('avamec.fila', { busca: FA.busca, pagina: FA.pagina, porPagina: FA.porPagina });
+      const [d, res] = await Promise.all([api(FA.aba === 'fila' ? 'avamec.fila' : 'avamec.pendencias', { busca: FA.busca, pagina: FA.pagina, porPagina: FA.porPagina }), silencioso ? Promise.resolve(FA.resumo) : api('avamec.resumo')]);
+      FA.resumo = res;
       if (minha !== FA.seq) return;
       if (d.itens.length === 0 && d.total > 0 && FA.pagina > 1) { FA.pagina = Math.max(1, Math.ceil(d.total / FA.porPagina)); return carregarFila(); }
       FA.dados = d; FA.erro = null;
     } catch (e) { if (minha !== FA.seq) return; if (e.codigo === 'TOKEN') return; if (!silencioso) FA.erro = e.erro || 'Não foi possível carregar a fila.'; }
     FA.carregando = false; desenharFila();
+  }
+
+  function desenharAbasFila() {
+    const caixa = $('#abas-fila'); if (!caixa) return;
+    const r = FA.resumo || {};
+    const aba = (v, rot, n, id) => h('button', { class: 'btn', type: 'button', id, 'aria-pressed': FA.aba === v ? 'true' : 'false', onclick: () => { FA.aba = v; FA.pagina = 1; FA.dados = null; carregarFila(); } }, rot + (n === undefined ? '' : ' (' + n + ')'));
+    caixa.replaceChildren(aba('fila', 'Para cadastrar', r.fila, 'aba-fila'), aba('pendencias', 'Pendências de sincronização com as FMs', r.pendencias, 'aba-pendencias'));
   }
 
   function campoCopia(rotulo, valor, id, extra) {
@@ -1701,6 +1712,13 @@
       c.append(h('p', { class: 'dica', 'data-estado': 'ocupada' }, 'Em atendimento por ' + r.por + ' (reserva até ' + hora + '). Escolha outra pessoa.'));
       return c;
     }
+    const fi = p.fm_info;
+    if (fi) {
+      const dif = fi.comparacao === 'DIVERGENTE';
+      c.append(h('p', { class: 'dica', 'data-fm-info': fi.comparacao, style: dif ? 'color:#c5221f;font-weight:600' : '' },
+        'FM ' + fi.fm + ' informou: ' + fi.situacao + (fi.motivo ? ' — ' + fi.motivo : '') + ' (' + fmtData(fi.informado_em) + '). No AVAMEC: ' + (p.status_avamec || 'sem status') + '.' + (dif ? ' Divergente: ajuste no AVAMEC para ' + fi.alvo + '.' : '')),
+        fi.busca_ativa && fi.situacao === 'DESISTENTE' ? h('p', { class: 'dica' }, 'Busca ativa: ' + fi.busca_ativa) : null);
+    }
     if (!minha) {
       c.append(h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn primario', type: 'button', 'data-acao': 'assumir', onclick: () => assumirFila(p) }, 'Assumir')));
       return c;
@@ -1709,7 +1727,11 @@
       campoCopia('Nome completo', p.nome, 'nome'), campoCopia('CPF', p.cpf, 'cpf', cpfNum), campoCopia('Nascimento', p.data_nascimento, 'nascimento'),
       campoCopia('E-mail', p.email, 'email'), campoCopia('Celular', p.celular, 'celular'),
       h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
-        h('button', { class: 'btn primario', type: 'button', 'data-acao': 'concluir', onclick: () => concluirFila(p) }, 'Já cadastrei no AVAMEC'),
+        FA.aba === 'pendencias'
+          ? h('button', { class: 'btn primario', type: 'button', 'data-acao': 'sincronizar', onclick: () => sincronizarFila(p) }, 'Atualizei no AVAMEC → ' + (fi ? fi.alvo : ''))
+          : fi && fi.alvo === 'Desistente'
+            ? h('button', { class: 'btn primario', type: 'button', 'data-acao': 'concluir-desistente', onclick: () => concluirFila(p, 'Desistente') }, 'Cadastrei e marquei como Desistente')
+            : h('button', { class: 'btn primario', type: 'button', 'data-acao': 'concluir', onclick: () => concluirFila(p, 'Ativo') }, 'Já cadastrei no AVAMEC'),
         h('button', { class: 'btn', type: 'button', 'data-acao': 'liberar', onclick: () => liberarFila(p) }, 'Liberar sem cadastrar')));
     return c;
   }
@@ -1720,9 +1742,10 @@
     if (FA.erro) { caixa.replaceChildren(h('div', { class: 'estado erro', role: 'alert' }, FA.erro, ' ', h('button', { class: 'btn mini', type: 'button', onclick: () => carregarFila() }, 'Tentar de novo'))); return; }
     if (!FA.dados) { caixa.replaceChildren(h('div', { class: 'estado' }, 'Carregando…')); return; }
     const d = FA.dados;
-    if (d.total === 0) { caixa.replaceChildren(h('div', { class: 'estado', id: 'fila-vazia' }, FA.busca.trim() ? 'Ninguém encontrado na fila com essa busca.' : 'Fila vazia: todos já foram cadastrados no AVAMEC.')); return; }
+    desenharAbasFila();
+    if (d.total === 0) { caixa.replaceChildren(h('div', { class: 'estado', id: 'fila-vazia' }, FA.busca.trim() ? 'Ninguém encontrado com essa busca.' : FA.aba === 'fila' ? 'Fila vazia: todos já foram cadastrados no AVAMEC.' : 'Nenhuma pendência: o AVAMEC está de acordo com o que as FMs informaram.')); return; }
     caixa.replaceChildren(h('div', { id: 'lista-fila' },
-      h('p', { class: 'dica', id: 'fila-total' }, d.total + (d.total === 1 ? ' pessoa' : ' pessoas') + ' para cadastrar'),
+      h('p', { class: 'dica', id: 'fila-total' }, d.total + (d.total === 1 ? ' pessoa' : ' pessoas') + (FA.aba === 'fila' ? ' para cadastrar' : ' com situação diferente da informada pela FM')),
       ...d.itens.map(cartaoFila),
       rodapePaginacao(d, FA.carregando, n => { FA.pagina = n; carregarFila(); })));
   }
@@ -1734,9 +1757,17 @@
   }
   const assumirFila = p => acaoFila('avamec.assumir', p);
   const liberarFila = p => acaoFila('avamec.liberar', p);
-  function concluirFila(p) {
-    confirmarAcao({ titulo: 'Cadastro concluído?', nome: p.nome, texto: 'será marcada como "Ativo" no Status AVAMEC.',
-      dica: 'Confirme só depois de cadastrar a pessoa na plataforma AVAMEC.', botao: 'Sim, já cadastrei', executar: () => acaoFila('avamec.concluir', p, p.nome + ' marcada como Ativo no AVAMEC.') });
+  function concluirFila(p, status) {
+    status = status || 'Ativo';
+    confirmarAcao({ titulo: 'Cadastro concluído?', nome: p.nome, texto: 'será marcada como "' + status + '" no Status AVAMEC.',
+      dica: 'Confirme só depois de cadastrar a pessoa na plataforma AVAMEC.', botao: 'Sim, já cadastrei',
+      executar: async () => { try { await api('avamec.concluir', { id: p.id, status }); aviso(p.nome + ' marcada como ' + status + ' no AVAMEC.'); } catch (e) { if (e.codigo !== 'TOKEN') aviso(e.erro || 'Não foi possível concluir.', 'erro', 9000); } carregarFila(true); } });
+  }
+  function sincronizarFila(p) {
+    const alvo = p.fm_info ? p.fm_info.alvo : '';
+    confirmarAcao({ titulo: 'Sincronizar com a FM?', nome: p.nome, texto: 'ficará como "' + alvo + '" no Status AVAMEC, igual ao que a FM informou.',
+      dica: 'Confirme só depois de ajustar a situação na plataforma AVAMEC.', botao: 'Sim, atualizei',
+      executar: () => acaoFila('avamec.sincronizar', p, p.nome + ' sincronizada: ' + alvo + '.') });
   }
 
   // -------------------------------------------------------------- Solicitações dos participantes ("Algo está errado")
