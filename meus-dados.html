@@ -37,6 +37,12 @@
   dialog { border: 0; border-radius: 12px; padding: 18px; width: min(92vw, 460px); } dialog::backdrop { background: rgba(0,0,0,.4); }
   .botoes { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; } .botoes button { width: auto; margin: 0; }
   .sec { background: #e8eaed; color: var(--texto); }
+  .abas { display: flex; gap: 8px; margin: 4px 0 12px; } .abas button { flex: 1; background: #e8eaed; font-weight: 600; }
+  .abas button[aria-selected=true] { background: var(--azul); color: #fff; }
+  .cur { border-left: 4px solid var(--borda); } .cur.pend { border-left-color: #f9ab00; } .cur.ok { border-left-color: var(--ok); }
+  .cur h3 { margin: 0 0 2px; font-size: 1rem; } .opcoes { display: flex; gap: 18px; margin: 10px 0; } .opcoes label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; }
+  .opcoes input { width: auto; } .desist { background: #fef7e0; border-radius: 8px; padding: 10px 12px; margin-top: 6px; }
+  .cur .primario { margin-top: 12px; width: auto; padding: 10px 18px; } textarea { resize: vertical; }
 </style>
 </head>
 <body>
@@ -63,6 +69,12 @@
 
   <!-- Meus dados -->
   <section id="tela-dados" class="oculto">
+    <div class="abas oculto" id="abas" role="tablist">
+      <button type="button" role="tab" id="aba-dados" aria-selected="true">Meus dados</button>
+      <button type="button" role="tab" id="aba-cursistas" aria-selected="false">Minhas cursistas</button>
+    </div>
+    <div id="painel-cursistas" class="oculto"></div>
+    <div id="painel-dados">
     <div id="msg-geral" role="status"></div>
     <div class="cartao">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -88,6 +100,7 @@
       <button class="primario" id="btn-salvar" type="submit">Salvar meus dados</button>
       <button class="link oculto" id="btn-cancelar-edicao" type="button" style="display:block;margin:12px auto 0">Cancelar e voltar</button>
     </form>
+    </div>
     <div style="text-align:center;margin:10px 0 30px"><button class="link" id="btn-sair" type="button">Sair</button></div>
   </section>
 </main>
@@ -129,6 +142,7 @@
 
   const ROT = Object.fromEntries(CAMPOS.map(c => [c.id, c.rotulo]));
   const ENDERECO = ['logr', 'bairro', 'uf', 'cidade'];
+  let abaAtual = null;
   let sessao = null, dadosPortal = null, ocupado = 0, cidadesCache = {};
 
   async function api(acao, dados) {
@@ -174,7 +188,7 @@
 
   // ---- tela de dados
   function sair(texto) {
-    sessao = null; dadosPortal = null; $('#cpf').value = ''; $('#ano').value = '';
+    sessao = null; dadosPortal = null; abaAtual = null; mostrar('#abas', false); $('#cpf').value = ''; $('#ano').value = '';
     mostrar('#tela-dados', false); mostrar('#tela-entrada', true);
     msg($('#msg-entrada'), texto || '');
     if (texto) $('#msg-entrada').className = 'msg info';
@@ -243,6 +257,8 @@
   function desenhar(r) {
     dadosPortal = r;
     mostrar('#tela-entrada', false); mostrar('#tela-dados', true);
+    mostrar('#abas', r.papeis.indexOf('FM') >= 0);
+    if (!abaAtual || r.papeis.indexOf('FM') < 0) aba('dados');
     $('#titulo-nome').textContent = r.pessoa.nome;
     const selo = $('#selo-estado');
     selo.textContent = r.completo ? 'Cadastro completo' : 'Faltam dados'; selo.className = 'selo ' + (r.completo ? 'ok' : 'pend');
@@ -335,6 +351,128 @@
       } else tratarErro(x, $('#msg-salvar'));
     } finally { b.disabled = false; b.textContent = 'Salvar meus dados'; }
   });
+
+
+  // ---- Minhas cursistas (só FM): ATIVA / DESISTENTE de cada cursista ligada à FM
+  function aba(nome) {
+    abaAtual = nome;
+    mostrar('#painel-dados', nome === 'dados'); mostrar('#painel-cursistas', nome === 'cursistas');
+    $('#aba-dados').setAttribute('aria-selected', nome === 'dados' ? 'true' : 'false');
+    $('#aba-cursistas').setAttribute('aria-selected', nome === 'cursistas' ? 'true' : 'false');
+    if (nome === 'cursistas') carregarCursistas();
+    window.scrollTo(0, 0);
+  }
+  $('#aba-dados').addEventListener('click', () => aba('dados'));
+  $('#aba-cursistas').addEventListener('click', () => aba('cursistas'));
+
+  let listaCursistas = null, soPendentes = false;
+  async function carregarCursistas() {
+    const painel = $('#painel-cursistas');
+    if (!listaCursistas) painel.replaceChildren(Object.assign(document.createElement('div'), { className: 'cartao', textContent: 'Carregando suas cursistas…' }));
+    try {
+      listaCursistas = await api('cursistas', { sessao });
+      desenharCursistas();
+    } catch (x) {
+      if (x.codigo === 'TOKEN') { tratarErro(x); return; }
+      painel.replaceChildren(Object.assign(document.createElement('div'), { className: 'msg erro', textContent: x.erro || 'Não foi possível carregar.' }));
+    }
+  }
+  function el(tag, cls, texto) { const e = document.createElement(tag); if (cls) e.className = cls; if (texto !== undefined) e.textContent = texto; return e; }
+
+  function desenharCursistas() {
+    const painel = $('#painel-cursistas'); painel.replaceChildren();
+    const d = listaCursistas;
+    const topo = el('div', 'cartao');
+    topo.append(el('h2', '', 'Situação das minhas cursistas'));
+    topo.append(el('p', 'dica', 'Para cada cursista ligada a você, informe se a situação é ATIVA ou DESISTENTE. Se for desistente, o motivo e as ações de busca ativa são obrigatórios. Você pode atualizar sempre que a situação mudar.'));
+    const resumo = el('p', '', ''); resumo.id = 'resumo-cursistas'; resumo.style.fontWeight = '600';
+    resumo.textContent = d.total === 0 ? 'Nenhuma cursista ligada a você ainda.' : d.informadas + ' de ' + d.total + ' informadas';
+    topo.append(resumo);
+    if (d.total) {
+      const lab = el('label', ''); lab.style.cssText = 'display:flex;gap:8px;align-items:center;font-weight:400';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'so-pendentes'; cb.style.width = 'auto'; cb.checked = soPendentes;
+      cb.addEventListener('change', () => { soPendentes = cb.checked; desenharCursistas(); });
+      lab.append(cb, document.createTextNode('Mostrar só as que ainda não informei'));
+      topo.append(lab);
+    }
+    painel.append(topo);
+    d.itens.filter(i => !soPendentes || !i.situacao).forEach(i => painel.append(cartaoCursista(i, d.motivos)));
+  }
+
+  function cartaoCursista(item, motivos) {
+    const c = el('div', 'cartao cur ' + (item.situacao ? 'ok' : 'pend')); c.dataset.pessoa = item.pessoa_id;
+    c.append(el('h3', '', item.nome));
+    const estado = el('div', 'dica', item.situacao ? 'Informado em ' + new Date(item.informado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'Ainda não informado');
+    c.append(estado);
+    const nomeRadio = 'sit-' + item.pessoa_id;
+    const ops = el('div', 'opcoes');
+    const radios = {};
+    ['ATIVA', 'DESISTENTE'].forEach(v => {
+      const l = el('label'); const r = document.createElement('input'); r.type = 'radio'; r.name = nomeRadio; r.value = v; r.checked = item.situacao === v;
+      r.addEventListener('change', () => { limpar(); atualizarDesist(); }); radios[v] = r; l.append(r, document.createTextNode(v === 'ATIVA' ? 'Ativa' : 'Desistente')); ops.append(l);
+    });
+    const erroSit = el('div', 'erro-campo'); erroSit.setAttribute('role', 'alert');
+    c.append(ops, erroSit);
+
+    const desist = el('div', 'desist');
+    const lm = el('label', '', 'Motivo da desistência'); const sm = document.createElement('select');
+    const o0 = el('option', '', 'Selecione…'); o0.value = ''; sm.append(o0);
+    motivos.forEach(t => { const o = el('option', '', t); o.value = t; sm.append(o); });
+    sm.value = item.motivo || '';
+    const em = el('div', 'erro-campo'); em.setAttribute('role', 'alert');
+    const outro = document.createElement('input'); outro.type = 'text'; outro.maxLength = 120; outro.placeholder = 'Descreva o motivo'; outro.style.marginTop = '8px'; outro.value = item.motivo_outro || '';
+    const eo = el('div', 'erro-campo'); eo.setAttribute('role', 'alert');
+    const lb = el('label', '', 'Ações de busca ativa realizadas pela FM'); const ta = document.createElement('textarea'); ta.rows = 3; ta.maxLength = 1000;
+    ta.placeholder = 'Conte o que você fez para falar com a cursista (ligações, mensagens, visita, contato com a escola…)'; ta.value = item.busca_ativa || '';
+    const eb = el('div', 'erro-campo'); eb.setAttribute('role', 'alert');
+    desist.append(lm, sm, em, outro, eo, lb, ta, eb);
+    c.append(desist);
+
+    const msgCartao = el('div', 'msg oculto'); msgCartao.setAttribute('role', 'status');
+    const salvar = el('button', 'primario', 'Salvar'); salvar.type = 'button';
+    c.append(msgCartao, salvar);
+
+    function atualizarDesist() { const d = radios.DESISTENTE.checked; desist.classList.toggle('oculto', !d); outro.classList.toggle('oculto', sm.value !== 'Outros'); }
+    function limpar() { erroSit.textContent = em.textContent = eo.textContent = eb.textContent = ''; msg(msgCartao, ''); }
+    sm.addEventListener('change', () => { limpar(); atualizarDesist(); if (sm.value === 'Outros') outro.focus(); });
+    [outro, ta].forEach(x => x.addEventListener('input', limpar));
+    atualizarDesist();
+
+    salvar.addEventListener('click', async () => {
+      limpar();
+      const situacao = radios.ATIVA.checked ? 'ATIVA' : radios.DESISTENTE.checked ? 'DESISTENTE' : '';
+      if (!situacao) { erroSit.textContent = 'Escolha Ativa ou Desistente.'; return; }
+      const dados = { sessao, cursista_id: item.pessoa_id, situacao };
+      if (situacao === 'DESISTENTE') {
+        dados.motivo = sm.value; dados.motivo_outro = outro.value; dados.busca_ativa = ta.value;
+        let falta = false;
+        if (!sm.value) { em.textContent = 'Informe o motivo da desistência.'; falta = true; }
+        else if (sm.value === 'Outros' && !outro.value.trim()) { eo.textContent = 'Descreva o motivo (Outros).'; falta = true; }
+        if (!ta.value.trim()) { eb.textContent = 'Informe as ações de busca ativa realizadas pela FM.'; falta = true; }
+        if (falta) return;
+      }
+      salvar.disabled = true; salvar.textContent = 'Salvando…';
+      try {
+        const r = await api('situacaoSalvar', dados);
+        const novo = r.item;
+        const pos = listaCursistas.itens.findIndex(x => x.pessoa_id === novo.pessoa_id);
+        const eraInformado = pos >= 0 && listaCursistas.itens[pos].situacao !== '';
+        if (pos >= 0) listaCursistas.itens[pos] = novo;
+        if (!eraInformado) listaCursistas.informadas++;
+        $('#resumo-cursistas').textContent = listaCursistas.informadas + ' de ' + listaCursistas.total + ' informadas';
+        c.className = 'cartao cur ok';
+        estado.textContent = 'Informado em ' + new Date(novo.informado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        msgCartao.className = 'msg ok'; msgCartao.textContent = 'Situação salva.'; msgCartao.classList.remove('oculto');
+      } catch (x) {
+        if (x.codigo === 'TOKEN') { tratarErro(x); return; }
+        if (x.codigo === 'VALIDACAO' && x.detalhes) {
+          erroSit.textContent = (x.detalhes.situacao || [''])[0]; em.textContent = (x.detalhes.motivo || [''])[0];
+          eo.textContent = (x.detalhes.motivo_outro || [''])[0]; eb.textContent = (x.detalhes.busca_ativa || [''])[0];
+        } else { msgCartao.className = 'msg erro'; msgCartao.textContent = x.erro || 'Não foi possível salvar.'; msgCartao.classList.remove('oculto'); }
+      } finally { salvar.disabled = false; salvar.textContent = 'Salvar'; }
+    });
+    return c;
+  }
 
   // ---- "Algo está errado"
   const dlg = $('#dlg-errado');

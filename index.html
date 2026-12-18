@@ -94,6 +94,12 @@
   .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; }
   .badge.ativo { background: var(--ok-fundo); color: var(--ok); }
   .badge.inativo { background: #eceff2; color: var(--suave); }
+  .badge.alerta { background: #fce8e6; color: #c5221f; }
+  .badge.aviso { background: #fef7e0; color: #b06000; }
+  tr.divergente td { background: #fff4f3; }
+  .chips-mon { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .chips-mon button[aria-pressed=true] { outline: 2px solid var(--azul, #1a73e8); }
+  td.busca-ativa { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .estado { padding: 36px 16px; text-align: center; color: var(--suave); }
   .estado.erro { color: var(--erro); }
   .rodape-lista { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -409,10 +415,11 @@
     { id: 'locais', rotulo: 'Polos e municípios' },
     { id: 'vinculacoes', rotulo: 'Vinculações' },
     { id: 'turmas', rotulo: 'Turmas' },
+    { id: 'monitoramento', rotulo: 'Monitoramento' },
     { id: 'lote', rotulo: 'Importação em lote' },
     { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
   ];
-  const TELAS = { inicio: () => abrirInicio(), pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes(), turmas: () => abrirTurmas() };
+  const TELAS = { inicio: () => abrirInicio(), pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes(), turmas: () => abrirTurmas(), monitoramento: () => abrirMonitoramento() };
 
   function desenharMenu(atual) {
     $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
@@ -1564,6 +1571,7 @@
     const link = new URL('meus-dados.html', location.href).href;
     const campo = h('input', { type: 'text', id: 'link-participantes', readonly: true, value: link, 'aria-label': 'Link para os participantes', onfocus: e => e.target.select() });
     const contagem = h('div', { class: 'estado', id: 'resumo-avamec' }, 'Carregando…');
+    const alertaMon = h('div', { id: 'alerta-monitoramento' });
     $('#conteudo').replaceChildren(
       cabecalhoPagina('Início', 'Link para os participantes e situação do cadastro no AVAMEC.'),
       h('div', { class: 'cartao', style: 'padding:16px' },
@@ -1578,7 +1586,18 @@
       h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px' },
         h('h2', { style: 'margin-top:0' }, 'Cadastro no AVAMEC'),
         h('p', { class: 'dica' }, 'Quem entra no sistema recebe o status "Cadastrar": é o lembrete de cadastrar a pessoa na plataforma AVAMEC. Depois de cadastrada, mude para "Ativo".'),
-        contagem));
+        contagem),
+      alertaMon);
+    api('monitoramento.resumo').then(m => {
+      alertaMon.replaceChildren(h('div', { class: 'cartao', style: 'padding:16px;margin-top:12px' },
+        h('h2', { style: 'margin-top:0' }, 'Monitoramento das cursistas'),
+        h('p', { class: 'dica' }, 'Compara a situação informada pelas FMs (ATIVA/DESISTENTE) com o Status AVAMEC.'),
+        h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' },
+          h('button', { type: 'button', class: 'btn', id: 'av-divergentes', style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px' + (m.DIVERGENTE ? ';border-color:#c5221f;color:#c5221f' : ''), onclick: () => { desenharMenu('monitoramento'); abrirMonitoramento({ comparacao: 'DIVERGENTE' }); } },
+            h('strong', { style: 'font-size:1.6rem' }, String(m.DIVERGENTE)), h('span', {}, m.DIVERGENTE ? 'Divergências: atualizar o AVAMEC' : 'Divergências')),
+          h('button', { type: 'button', class: 'btn', id: 'av-sem-info', style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px', onclick: () => { desenharMenu('monitoramento'); abrirMonitoramento({ comparacao: 'SEM_INFO' }); } },
+            h('strong', { style: 'font-size:1.6rem' }, String(m.SEM_INFO)), h('span', {}, 'Sem informação da FM')))));
+    }).catch(() => {});
     api('pessoas.resumoAvamec').then(r => {
       const bloco = (rotulo, st, n, id) => h('button', { type: 'button', class: 'btn', id, style: 'display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px', onclick: () => { P.fixo = null; desenharMenu('pessoas'); abrirPessoas('', { status_avamec: st }); } },
         h('strong', { style: 'font-size:1.6rem' }, String(n)), h('span', {}, rotulo));
@@ -1617,6 +1636,73 @@
       }));
   }
 
+
+
+  // ------------------------------------------------- Monitoramento (FM x AVAMEC)
+  // A FM informa ATIVA/DESISTENTE de cada cursista (página do participante). Aqui a equipe compara com o Status AVAMEC.
+  const MO = { busca: '', comparacao: '', pagina: 1, porPagina: 25, dados: null, carregando: false, erro: null, seq: 0 };
+  const ROT_COMPARACAO = { DIVERGENTE: ['alerta', 'Divergente'], AGUARDANDO: ['aviso', 'Aguardando cadastro'], SEM_INFO: ['inativo', 'Sem informação da FM'], OK: ['ativo', 'Em conformidade'] };
+
+  function abrirMonitoramento(pre) {
+    if (pre && pre.comparacao !== undefined) { MO.comparacao = pre.comparacao; MO.pagina = 1; }
+    const busca = h('input', { type: 'search', id: 'busca-mon', value: MO.busca, placeholder: 'Buscar por cursista, FM ou CPF', 'aria-label': 'Buscar', autocomplete: 'off',
+      oninput: debounce(ev => { MO.busca = ev.target.value; MO.pagina = 1; carregarMonitoramento(); }, 350) });
+    $('#conteudo').replaceChildren(
+      cabecalhoPagina('Monitoramento das cursistas', 'Situação informada pela FM (ATIVA ou DESISTENTE) comparada ao Status AVAMEC. Quando divergir, atualize o AVAMEC e clique em "Atualizar AVAMEC".'),
+      h('div', { class: 'barra' }, busca),
+      h('div', { class: 'chips-mon', id: 'chips-mon' }),
+      h('div', { class: 'barra', id: 'barra-alinhar' },
+        h('button', { class: 'btn mini', type: 'button', id: 'btn-alinhar-pagina', onclick: alinharPagina }, 'Atualizar AVAMEC de todas as divergentes desta página')),
+      h('div', { class: 'cartao', id: 'lista' }));
+    carregarMonitoramento();
+  }
+
+  function desenharChips() {
+    const caixa = $('#chips-mon'); if (!caixa) return;
+    const r = (MO.dados && MO.dados.resumo) || {};
+    const chip = (valor, rotulo, n, id) => h('button', { class: 'btn', type: 'button', id, 'aria-pressed': MO.comparacao === valor ? 'true' : 'false',
+      onclick: () => { MO.comparacao = valor; MO.pagina = 1; carregarMonitoramento(); } }, rotulo + (n === undefined ? '' : ' (' + n + ')'));
+    caixa.replaceChildren(chip('', 'Todas', r.total, 'mon-todas'), chip('DIVERGENTE', 'Divergentes', r.DIVERGENTE, 'mon-div'),
+      chip('AGUARDANDO', 'Aguardando cadastro', r.AGUARDANDO, 'mon-agu'), chip('SEM_INFO', 'Sem informação da FM', r.SEM_INFO, 'mon-sem'), chip('OK', 'Em conformidade', r.OK, 'mon-ok'));
+  }
+
+  async function alinharAvamec(ids, rotulo) {
+    try {
+      const r = await api('monitoramento.alinhar', { ids });
+      aviso(r.alterados + ' cadastro(s) atualizado(s) no AVAMEC' + (rotulo ? ' (' + rotulo + ')' : '') + '.', 'ok');
+    } catch (e) { aviso(e.erro || 'Não foi possível atualizar.', 'erro'); }
+    carregarMonitoramento();
+  }
+  function alinharPagina() {
+    const ids = ((MO.dados && MO.dados.itens) || []).filter(i => i.comparacao === 'DIVERGENTE').map(i => i.pessoa_id);
+    if (!ids.length) { aviso('Não há divergências nesta página.', 'erro'); return; }
+    confirmarAcao({ titulo: 'Atualizar AVAMEC', nome: ids.length + ' cursista(s) divergente(s)', texto: 'terão o Status AVAMEC igual ao informado pela FM.',
+      dica: 'ATIVA vira "Ativo" e DESISTENTE vira "Desistente". Faça isso depois de ajustar a situação na plataforma AVAMEC.', botao: 'Atualizar AVAMEC',
+      executar: () => alinharAvamec(ids) });
+  }
+
+  function carregarMonitoramento() {
+    return carregarLista(MO,
+      () => api('monitoramento.listar', { busca: MO.busca, comparacao: MO.comparacao, pagina: MO.pagina, porPagina: MO.porPagina }),
+      () => { desenharChips(); desenharCaixa(MO, {
+        colunas: ['Cursista', 'CPF', 'FM', 'Situação da FM', 'Motivo', 'Busca ativa', 'Informado em', 'Status AVAMEC', 'Comparação', ''],
+        vazio: 'Nenhuma cursista ativa ainda.', semResultado: 'Nenhuma cursista com esse filtro.',
+        filtrando: () => MO.busca.trim() !== '' || MO.comparacao !== '',
+        recarregar: carregarMonitoramento, paginado: true, irPara: n => { MO.pagina = n; carregarMonitoramento(); },
+        linha: l => h('tr', { class: l.comparacao === 'DIVERGENTE' ? 'divergente' : '' },
+          h('td', { class: 'nome' }, l.nome), h('td', { class: 'cpf', 'data-rotulo': 'CPF' }, l.cpf),
+          h('td', { 'data-rotulo': 'FM' }, l.fm || 'Sem FM'),
+          h('td', { 'data-rotulo': 'Situação da FM' }, l.situacao_fm || '—'),
+          h('td', { 'data-rotulo': 'Motivo' }, l.motivo || '—'),
+          h('td', { class: 'busca-ativa', 'data-rotulo': 'Busca ativa', title: l.busca_ativa || '' }, l.busca_ativa || '—'),
+          h('td', { 'data-rotulo': 'Informado em' }, l.informado_em ? fmtData(l.informado_em) : '—'),
+          h('td', { 'data-rotulo': 'Status AVAMEC' }, l.status_avamec || '—'),
+          h('td', { 'data-rotulo': 'Comparação' }, h('span', { class: 'badge ' + ROT_COMPARACAO[l.comparacao][0] }, ROT_COMPARACAO[l.comparacao][1])),
+          h('td', { class: 'acoes' }, l.comparacao === 'DIVERGENTE'
+            ? h('button', { class: 'btn mini', type: 'button', 'aria-label': 'Atualizar AVAMEC de ' + l.nome + ' para ' + l.alvo, onclick: () => alinharAvamec([l.pessoa_id], l.nome) }, 'Atualizar AVAMEC → ' + l.alvo)
+            : l.comparacao === 'AGUARDANDO' ? h('span', { class: 'dica' }, 'Cadastrar no AVAMEC') : null))
+      }); });
+  }
 
   // -------------------------------------------------------------- Turmas
   // Turma = número digitado + responsável (FE: turma de FMs; FM: turma de cursistas). Cada FM/cursista fica em uma só turma.
