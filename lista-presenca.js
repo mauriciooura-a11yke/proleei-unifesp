@@ -21,6 +21,13 @@
     const largTotal = A4[0] - 2 * MARGEM;
     const cols = COLUNAS.map(c => ({ rot: c[0], w: c[1] || largTotal - COLUNAS.reduce((s, x) => s + x[1], 0) }));
     const preto = rgb(0, 0, 0), cinza = rgb(0.8, 0.8, 0.8);
+    // logos (embutidos em logos-pdf.js); se faltarem, o PDF sai sem eles
+    const logos = {};
+    try {
+      const L = window.LOGOS_PDF || {};
+      if (L.unifesp) { const img = await doc.embedPng(L.unifesp.b64); const h = 42; logos.unifesp = { img, h, w: h * L.unifesp.w / L.unifesp.h }; }
+      if (L.proleei) { const img = await doc.embedPng(L.proleei.b64); const h = 38; logos.proleei = { img, h, w: h * L.proleei.w / L.proleei.h }; }
+    } catch (e) { /* sem logos */ }
 
     const cabecalho = lista.tipo === 'municipal'
       ? ['FORMAÇÃO MUNICIPAL - PROLEEI']
@@ -42,7 +49,7 @@
         info.push('FORMADORA ESTADUAL: ' + lista.formador);
         info.push('POLO: ' + (lista.polo || ''));
       }
-      const alturaCab = 20 + 28 + info.length * 14 + 12;
+      const alturaCab = 50 + info.length * 14 + 12;
       const porPagina = Math.max(1, Math.floor((A4[1] - 2 * MARGEM - alturaCab - ALT_CAB - 22) / ALT_LINHA));
       const nomes = g.nomes.length ? g.nomes : [];
       for (let i = 0; i === 0 || i < nomes.length; i += porPagina) {
@@ -54,9 +61,14 @@
       const page = doc.addPage(A4);
       let y = A4[1] - MARGEM;
       const centro = (t, f, tam) => { page.drawText(t, { x: (A4[0] - larg(t, f, tam)) / 2, y: y - tam, size: tam, font: f, color: preto }); y -= tam + 4; };
+      // logos na mesma faixa do título: UNIFESP à esquerda, PROLEEI/Compromisso à direita
+      if (logos.unifesp) { const o = logos.unifesp; page.drawImage(o.img, { x: MARGEM, y: y - o.h, width: o.w, height: o.h }); }
+      if (logos.proleei) { const o = logos.proleei; page.drawImage(o.img, { x: A4[0] - MARGEM - o.w, y: y - o.h, width: o.w, height: o.h }); }
+      const topoCab = y;
+      y -= 2;
       centro('LISTA DE PRESENÇA', negrito, 12);
       cabecalho.forEach(t => centro(limpo(t, negrito), negrito, 12));
-      y -= 10;
+      y = Math.min(y - 10, topoCab - 50);      // abaixo dos logos
       pg.info.forEach(t => { const s = limpo(t, negrito); page.drawText(s, { x: MARGEM, y: y - 10, size: 10, font: negrito, color: preto }); y -= 14; });
       y -= 12;
 

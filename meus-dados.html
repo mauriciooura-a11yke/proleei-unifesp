@@ -10,6 +10,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: #f1f3f4; line-height: 1.45; }
   main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  .logos-portal { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; } .logos-portal .l1 { width: min(62%, 330px); height: auto; } .logos-portal .l2 { width: min(26%, 100px); height: auto; }
   header { padding: 20px 16px 4px; max-width: 640px; margin: 0 auto; }
   h1 { font-size: 1.35rem; margin: 0 0 4px; } h2 { font-size: 1.05rem; margin: 22px 0 8px; }
   .cartao { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.12); margin-bottom: 14px; }
@@ -48,6 +49,7 @@
 <body>
 <div id="carregando" aria-hidden="true"></div>
 <header>
+  <div class="logos-portal"><img class="l1" src="logo-proleei.png" alt="Leitura e Escrita na Educação Infantil – Compromisso Nacional Criança Alfabetizada"><img class="l2" src="logo-unifesp.png" alt="Universidade Federal de São Paulo"></div>
   <h1>PROLEEI – Meus dados</h1>
   <div class="dica">Confira seus dados e complete o cadastro.</div>
 </header>
@@ -121,6 +123,7 @@
 
 <script src="validacao.js"></script>
 <script src="pdf-lib.min.js"></script>
+<script src="logos-pdf.js"></script>
 <script src="lista-presenca.js"></script>
 <script>
   // ====== CONFIGURAÇÃO ======

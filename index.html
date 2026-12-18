@@ -45,6 +45,17 @@
                     padding: 5px 12px; border-radius: 8px; cursor: pointer; }
   .topo .btn-sair:hover { background: rgba(255,255,255,.12); }
 
+  .topo .logo-topo { background: #fff; border-radius: 8px; padding: 3px 10px; height: 40px; width: auto; display: block; }
+  #tela-login .logos { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; }
+  #tela-login .logos .l1 { width: min(100%, 340px); height: auto; } #tela-login .logos .l2 { width: 110px; height: auto; }
+  nav.menu .grupo { margin-top: 10px; }
+  nav.menu .grupo-cab { text-transform: uppercase; letter-spacing: .04em; font-size: .72rem; font-weight: 700; color: var(--suave); padding: 6px 12px; margin-bottom: 0; }
+  nav.menu .grupo-cab:hover { background: none !important; color: var(--cor-escura); }
+  nav.menu .grupo-cab .seta { transition: transform .15s; font-size: .8rem; } nav.menu .grupo-cab[aria-expanded="false"] .seta { transform: rotate(-90deg); }
+  nav.menu .grupo-itens { margin-left: 10px; border-left: 2px solid var(--borda); padding-left: 4px; } nav.menu .grupo-itens[hidden] { display: none; }
+  nav.menu .contagem { flex: 0 0 auto; min-width: 20px; text-align: center; font-size: .72rem; font-weight: 700; background: #fce8e6; color: #c5221f; padding: 1px 7px; border-radius: 999px; }
+  nav.menu .contagem.aviso { background: #fef7e0; color: #b06000; }
+  nav.menu .inicio { font-weight: 600; }
   nav.menu { background: var(--cartao); border-right: 1px solid var(--borda); padding: 14px 10px; }
   nav.menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
                     text-align: left; background: none; border: 0; padding: 9px 12px; margin-bottom: 2px;
@@ -168,8 +179,8 @@
 
   @media (max-width: 800px) {
     #app { grid-template-columns: 1fr; }
-    nav.menu { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--borda); padding: 8px; }
-    nav.menu button { width: auto; white-space: nowrap; }
+    nav.menu { border-right: 0; border-bottom: 1px solid var(--borda); padding: 8px; max-height: 46vh; overflow-y: auto; }
+    .topo .logo-topo { height: 30px; padding: 2px 8px; }
     main#conteudo { padding: 16px; }
     .topo { flex-wrap: wrap; row-gap: 6px; padding: 10px 14px; }
     .topo .sub, .topo .nome-usuario { display: none; }
@@ -209,6 +220,10 @@
 
 <section id="tela-login">
   <main>
+    <div class="logos">
+      <img class="l1" src="logo-proleei.png" alt="Leitura e Escrita na Educação Infantil – Compromisso Nacional Criança Alfabetizada">
+      <img class="l2" src="logo-unifesp.png" alt="Universidade Federal de São Paulo">
+    </div>
     <h1>PROLEEI 2027</h1>
     <p class="sub">Sistema de Gestão</p>
     <div id="botao-google"></div>
@@ -218,6 +233,7 @@
 
 <div id="app" hidden>
   <header class="topo">
+    <img class="logo-topo" src="logo-proleei.png" alt="Leitura e Escrita na Educação Infantil – Compromisso Nacional Criança Alfabetizada">
     <strong>PROLEEI 2027</strong><span class="sub">Sistema de Gestão</span>
     <span class="espaco"></span>
     <div class="usuario">
@@ -390,6 +406,7 @@
     $('#u-nome').textContent = estado.usuario.nome || estado.usuario.email;
     $('#u-nome').title = estado.usuario.email;
     $('#u-perfil').textContent = ROTULO_PERFIL[estado.usuario.perfil] || estado.usuario.perfil;
+    menuEstado.contagens = {}; menuEstado.ultima = 0; menuEstado.atual = 'inicio';
     abrirTela('inicio');
   }
 
@@ -409,32 +426,73 @@
   });
 
   // ---------------------------------------------------------------- Menu
+  // Menu em grupos (hierarquia): cada item pertence a um grupo; 'inicio' fica solto no topo.
+  const GRUPOS_MENU = [
+    { id: 'participantes', rotulo: 'Participantes' },
+    { id: 'organizacao', rotulo: 'Organização' },
+    { id: 'avamec', rotulo: 'AVAMEC e acompanhamento' },
+    { id: 'dados', rotulo: 'Cadastro em lote' },
+    { id: 'sistema', rotulo: 'Administração' }
+  ];
   const ITENS_MENU = [
-    { id: 'inicio', rotulo: 'Início' },
-    { id: 'pessoas', rotulo: 'Pessoas' },
-    { id: 'articuladores', rotulo: 'Articuladores' },
-    { id: 'fes', rotulo: 'FEs' },
-    { id: 'fms', rotulo: 'FMs' },
-    { id: 'cursistas', rotulo: 'Cursistas' },
-    { id: 'locais', rotulo: 'Polos e municípios' },
-    { id: 'vinculacoes', rotulo: 'Vinculações' },
-    { id: 'turmas', rotulo: 'Turmas' },
-    { id: 'monitoramento', rotulo: 'Monitoramento' },
-    { id: 'filaavamec', rotulo: 'Cadastro AVAMEC' },
-    { id: 'solicitacoes', rotulo: 'Solicitações' },
-    { id: 'lote', rotulo: 'Importação em lote' },
-    { id: 'acessos', rotulo: 'Acessos', somenteAdmin: true }
+    { id: 'inicio', rotulo: 'Início', solto: true },
+    { id: 'pessoas', rotulo: 'Pessoas', grupo: 'participantes' },
+    { id: 'articuladores', rotulo: 'Articuladores', grupo: 'participantes' },
+    { id: 'fes', rotulo: 'FEs', grupo: 'participantes' },
+    { id: 'fms', rotulo: 'FMs', grupo: 'participantes' },
+    { id: 'cursistas', rotulo: 'Cursistas', grupo: 'participantes' },
+    { id: 'locais', rotulo: 'Polos e municípios', grupo: 'organizacao' },
+    { id: 'vinculacoes', rotulo: 'Vinculações', grupo: 'organizacao' },
+    { id: 'turmas', rotulo: 'Turmas', grupo: 'organizacao' },
+    { id: 'filaavamec', rotulo: 'Cadastro AVAMEC', grupo: 'avamec', contagem: 'avamec' },
+    { id: 'monitoramento', rotulo: 'Monitoramento', grupo: 'avamec', contagem: 'monitoramento' },
+    { id: 'solicitacoes', rotulo: 'Solicitações', grupo: 'avamec', contagem: 'solicitacoes' },
+    { id: 'lote', rotulo: 'Importação em lote', grupo: 'dados' },
+    { id: 'acessos', rotulo: 'Acessos', grupo: 'sistema', somenteAdmin: true }
   ];
   const TELAS = { inicio: () => abrirInicio(), pessoas: () => abrirPessoas(''), articuladores: () => abrirPessoas('articulador'), fes: () => abrirPessoas('FE'), fms: () => abrirPessoas('FM'), cursistas: () => abrirPessoas('cursista'), locais: () => abrirLocais(), acessos: () => abrirAcessos(), lote: () => abrirLote(), vinculacoes: () => abrirVinculacoes(), turmas: () => abrirTurmas(), monitoramento: () => abrirMonitoramento(), filaavamec: () => abrirFilaAvamec(), solicitacoes: () => abrirSolicitacoes() };
 
+  const menuEstado = { fechados: {}, contagens: {}, atual: 'inicio' };
   function desenharMenu(atual) {
-    $('#menu').replaceChildren(...ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador').map(it => it.breve
-      ? h('button', { type: 'button', 'aria-disabled': 'true', title: 'Em breve' }, it.rotulo, h('span', { class: 'breve' }, 'em breve'))
-      : h('button', { type: 'button', 'aria-current': atual === it.id ? 'page' : null, onclick: () => abrirTela(it.id) }, it.rotulo)));
+    if (atual) menuEstado.atual = atual;
+    atual = menuEstado.atual;
+    const visiveis = ITENS_MENU.filter(it => !it.somenteAdmin || estado.usuario.perfil === 'administrador');
+    const botao = it => {
+      const n = menuEstado.contagens[it.contagem];
+      return h('button', { type: 'button', 'data-menu': it.id, class: it.solto ? 'inicio' : '', 'aria-current': atual === it.id ? 'page' : null, onclick: () => abrirTela(it.id) },
+        it.rotulo, n ? h('span', { class: 'contagem' + (it.contagem === 'solicitacoes' ? ' aviso' : ''), 'aria-label': n + ' pendentes' }, String(n)) : null);
+    };
+    const blocos = [];
+    visiveis.filter(it => it.solto).forEach(it => blocos.push(botao(it)));
+    GRUPOS_MENU.forEach(g => {
+      const itens = visiveis.filter(it => it.grupo === g.id);
+      if (!itens.length) return;
+      const temAtual = itens.some(it => it.id === atual);
+      const aberto = temAtual || !menuEstado.fechados[g.id];
+      const soma = itens.reduce((s, it) => s + (aberto ? 0 : (menuEstado.contagens[it.contagem] || 0)), 0);
+      const corpo = h('div', { class: 'grupo-itens', id: 'grupo-' + g.id, role: 'group', 'aria-label': g.rotulo }, itens.map(botao));
+      corpo.hidden = !aberto;
+      blocos.push(h('div', { class: 'grupo' },
+        h('button', { type: 'button', class: 'grupo-cab', 'aria-expanded': String(aberto), 'aria-controls': 'grupo-' + g.id,
+          onclick: () => { if (temAtual) return; menuEstado.fechados[g.id] = aberto; desenharMenu(); } },
+          h('span', {}, g.rotulo), soma ? h('span', { class: 'contagem' }, String(soma)) : null, h('span', { class: 'seta', 'aria-hidden': 'true' }, '▾')),
+        corpo));
+    });
+    $('#menu').replaceChildren(...blocos);
+  }
+
+  /** Números pendentes ao lado dos itens do menu (divergências + fila AVAMEC, solicitações abertas). Silencioso: se falhar, não mostra. */
+  async function atualizarContagensMenu() {
+    try {
+      const [av, so] = await Promise.all([api('avamec.resumo'), api('solicitacoes.resumo')]);
+      menuEstado.contagens = { avamec: (av.fila || 0) + (av.pendencias || 0), monitoramento: av.pendencias || 0, solicitacoes: so.ABERTA || 0 };
+      desenharMenu();
+    } catch (e) { /* sem contagem */ }
   }
 
   function abrirTela(id) {
     desenharMenu(id);
+    if (Date.now() - (menuEstado.ultima || 0) > 20000) { menuEstado.ultima = Date.now(); atualizarContagensMenu(); }
     const c = $('#conteudo');
     if (c) { c.replaceChildren(telaCarregando('Abrindo a tela…')); }
     TELAS[id]();
